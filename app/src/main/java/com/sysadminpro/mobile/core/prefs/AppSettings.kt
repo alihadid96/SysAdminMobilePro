@@ -29,6 +29,14 @@ data class Settings(
     val auditConcurrency: Int = 16,
     val auditCooldownSec: Int = 60,
     val dnsServer: String = "",
+    // Power & connection management
+    val keepScreenOn: Boolean = true,
+    val keepConnectionsAlive: Boolean = true,
+    val transferNotifications: Boolean = true,
+    val autoReconnect: Boolean = false,
+    val reconnectAttempts: Int = 5,
+    val vncClipboardSync: Boolean = true,
+    val interruptionAlerts: Boolean = true,
 )
 
 class AppSettings(context: Context) {
@@ -59,6 +67,13 @@ class AppSettings(context: Context) {
         auditConcurrency = sp.getInt("auditConcurrency", 16),
         auditCooldownSec = sp.getInt("auditCooldownSec", 60),
         dnsServer = sp.getString("dnsServer", "")!!,
+        keepScreenOn = sp.getBoolean("keepScreenOn", true),
+        keepConnectionsAlive = sp.getBoolean("keepConnectionsAlive", true),
+        transferNotifications = sp.getBoolean("transferNotifications", true),
+        autoReconnect = sp.getBoolean("autoReconnect", false),
+        reconnectAttempts = sp.getInt("reconnectAttempts", 5),
+        vncClipboardSync = sp.getBoolean("vncClipboardSync", true),
+        interruptionAlerts = sp.getBoolean("interruptionAlerts", true),
     )
 
     fun update(block: (Settings) -> Settings) {
@@ -74,6 +89,10 @@ class AppSettings(context: Context) {
             .putBoolean("statusCheckEnabled", s.statusCheckEnabled)
             .putInt("maxPortsPerAudit", s.maxPortsPerAudit).putInt("auditConcurrency", s.auditConcurrency)
             .putInt("auditCooldownSec", s.auditCooldownSec).putString("dnsServer", s.dnsServer)
+            .putBoolean("keepScreenOn", s.keepScreenOn).putBoolean("keepConnectionsAlive", s.keepConnectionsAlive)
+            .putBoolean("transferNotifications", s.transferNotifications).putBoolean("autoReconnect", s.autoReconnect)
+            .putInt("reconnectAttempts", s.reconnectAttempts).putBoolean("vncClipboardSync", s.vncClipboardSync)
+            .putBoolean("interruptionAlerts", s.interruptionAlerts)
             .apply()
         _state.value = s
     }

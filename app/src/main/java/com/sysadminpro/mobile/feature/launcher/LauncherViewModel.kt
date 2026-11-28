@@ -10,6 +10,7 @@ import com.sysadminpro.mobile.core.security.VaultRepository
 import com.sysadminpro.mobile.feature.rdp.RdpManager
 import com.sysadminpro.mobile.feature.rdp.RdpNeedsPasswordException
 import com.sysadminpro.mobile.feature.ssh.SshManager
+import com.sysadminpro.mobile.feature.vnc.VncManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import javax.inject.Inject
 class LauncherViewModel @Inject constructor(
     private val ssh: SshManager,
     private val rdp: RdpManager,
+    private val vnc: VncManager,
     private val vault: VaultRepository,
 ) : ViewModel() {
     val passwordFor = MutableStateFlow<ConnectionEntity?>(null)
@@ -36,14 +38,17 @@ class LauncherViewModel @Inject constructor(
                     val cred = vault.get(c.credentialId)
                     if (cred == null) { error.value = "Linked vault credential no longer exists. Edit the profile."; return@launch }
                     if (cred.requireAuth && !vault.isUnlocked() && !vault.unlock()) { error.value = "Vault unlock cancelled"; return@launch }
-                } else if (oneTimePassword == null && c.authType == AuthType.PASSWORD) {
+                } else if (oneTimePassword == null && c.authType == AuthType.PASSWORD && c.type != ConnType.TELNET && c.type != ConnType.VNC) {
                     passwordFor.value = c; return@launch
                 } else if (c.authType == AuthType.KEY && c.credentialId == null) {
                     error.value = "Key authentication needs a private key stored in the vault. Edit the profile and select a key."; return@launch
                 }
-                if (c.type == ConnType.SSH) {
+                if (c.type in ConnType.SHELL) {
                     val s = ssh.open(c, oneTimePassword)
                     _navigate.emit("terminal?sessionId=${s.id}")
+                } else if (c.type == ConnType.VNC) {
+                    val s = vnc.open(c, oneTimePassword)
+                    _navigate.emit("vnc/${s.id}")
                 } else {
                     val s = rdp.open(c, oneTimePassword)
                     _navigate.emit("rdp/${s.id}")

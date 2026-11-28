@@ -146,7 +146,7 @@ class WorkspaceViewModel @Inject constructor(
     fun deleteReport(r: ReportEntity) = viewModelScope.launch { File(r.filePath).delete(); db.reports().delete(r.id) }
 }
 
-private val TABS = listOf("Overview", "SSH", "RDP", "Network", "Security", "Reports", "Activity")
+private val TABS = listOf("Overview", "SSH / Shell", "RDP / VNC", "Network", "Security", "Reports", "Activity")
 
 @Composable
 fun FolderWorkspaceScreen(folderId: Long, embedded: Boolean = false, vm: WorkspaceViewModel = hiltViewModel(key = "ws$folderId")) {
@@ -157,7 +157,7 @@ fun FolderWorkspaceScreen(folderId: Long, embedded: Boolean = false, vm: Workspa
     val f = w.folder
     Scaffold(
         topBar = {
-            AppTopBar(f?.name ?: "Folder", "${w.connections.count { it.type == ConnType.SSH }} SSH · ${w.connections.count { it.type == ConnType.RDP }} RDP",
+            AppTopBar(f?.name ?: "Folder", "${w.connections.count { it.type in ConnType.SHELL }} shell · ${w.connections.count { it.type in ConnType.DESKTOP }} desktop",
                 onBack = if (embedded) null else { { nav.popBackStack(); Unit } }) {
                 IconButton(onClick = { nav.navigate(Routes.report(com.sysadminpro.mobile.feature.reports.ReportKind.FOLDER, folderId)) }) { Icon(Icons.AutoMirrored.Filled.Article, "Folder report") }
                 IconButton(onClick = { nav.navigate(Routes.backup(folderId)) }) { Icon(Icons.Filled.Download, "Export folder") }
@@ -266,11 +266,13 @@ private fun OverviewTab(w: Workspace, vm: WorkspaceViewModel) {
 
 @Composable
 private fun ConnectionsTab(w: Workspace, type: String, vm: WorkspaceViewModel) {
-    val list = w.connections.filter { it.type == type }
+    val group = if (type == ConnType.SSH) ConnType.SHELL else ConnType.DESKTOP
+    val list = w.connections.filter { it.type in group }
     var deleting by remember { mutableStateOf<ConnectionEntity?>(null) }
     var moving by remember { mutableStateOf<ConnectionEntity?>(null) }
     if (list.isEmpty()) {
-        EmptyState(if (type == ConnType.SSH) Icons.Filled.Terminal else Icons.Filled.Computer, "No $type connections", "Tap Add to save a $type server in this folder.")
+        EmptyState(if (type == ConnType.SSH) Icons.Filled.Terminal else Icons.Filled.Computer, if (type == ConnType.SSH) "No SSH, Mosh or Telnet connections" else "No RDP or VNC connections",
+            "Tap Add to save a server in this folder.")
         return
     }
     LazyColumn(contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -295,7 +297,7 @@ private fun ConnectionCard(c: ConnectionEntity, onDelete: () -> Unit, onMove: ()
     var menu by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth().clickable { launch(c) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (c.type == ConnType.SSH) Icons.Filled.Terminal else Icons.Filled.Computer, null, tint = MaterialTheme.colorScheme.primary)
+            Icon(if (c.type in ConnType.SHELL) Icons.Filled.Terminal else Icons.Filled.Computer, null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -303,6 +305,7 @@ private fun ConnectionCard(c: ConnectionEntity, onDelete: () -> Unit, onMove: ()
                     Text(c.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
                     if (c.favorite) { Spacer(Modifier.width(4.dp)); Icon(Icons.Filled.Star, null, Modifier.size(14.dp), tint = Medium) }
                     if (c.isDemo) { Spacer(Modifier.width(6.dp)); Pill("DEMO", MaterialTheme.colorScheme.error) }
+                    Spacer(Modifier.width(6.dp)); Pill(ConnType.label(c.type).uppercase(), if (c.type == ConnType.TELNET) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                 }
                 Text("${if (c.username.isNotBlank()) c.username + "@" else ""}${c.host}:${c.port}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(listOfNotNull(c.os.takeIf { it.isNotBlank() }, c.environment.takeIf { it.isNotBlank() }, "last ${Fmt.ago(c.lastConnectedAt)}").joinToString(" · "),
@@ -317,10 +320,15 @@ private fun ConnectionCard(c: ConnectionEntity, onDelete: () -> Unit, onMove: ()
                     DropdownMenuItem(text = { Text(if (c.favorite) "Unfavorite" else "Favorite") }, onClick = { menu = false; vm.favorite(c) })
                     DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menu = false; vm.duplicate(c) })
                     DropdownMenuItem(text = { Text("Move to folder…") }, onClick = { menu = false; onMove() })
+                    if (c.type == ConnType.SSH || c.type == ConnType.MOSH) {
+                        DropdownMenuItem(text = { Text("Files (SFTP)") }, onClick = { menu = false; nav.navigate("files/${c.id}") })
+                        DropdownMenuItem(text = { Text("Port forwarding / tunnels") }, onClick = { menu = false; nav.navigate("tunnels/${c.id}") })
+                    }
+                    DropdownMenuItem(text = { Text("Port test") }, onClick = { menu = false; nav.navigate(Routes.tool("tool/ports", c.host, c.folderId, c.id)) })
                     DropdownMenuItem(text = { Text("Ping") }, onClick = { menu = false; nav.navigate(Routes.tool("tool/ping", c.host, c.folderId, c.id)) })
                     DropdownMenuItem(text = { Text("Traceroute") }, onClick = { menu = false; nav.navigate(Routes.tool("tool/traceroute", c.host, c.folderId, c.id)) })
                     DropdownMenuItem(text = { Text("Security assessment") }, onClick = { menu = false; nav.navigate(Routes.runAssessment(c.id, c.host, c.folderId)) })
-                    DropdownMenuItem(text = { Text("Generate report") }, onClick = { menu = false; nav.navigate(Routes.report(if (c.type == ConnType.SSH) "SSH connection" else "RDP connection", c.folderId, c.id)) })
+                    DropdownMenuItem(text = { Text("Generate report") }, onClick = { menu = false; nav.navigate(Routes.report(if (c.type in ConnType.SHELL) "SSH connection" else "RDP connection", c.folderId, c.id)) })
                     DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onDelete() })
                 }
             }

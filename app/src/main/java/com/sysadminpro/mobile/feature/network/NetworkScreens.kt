@@ -90,7 +90,7 @@ fun ToolsScreen() {
         ToolItem("Traceroute", "Hop discovery with RTT per hop", Icons.Filled.Route, Routes.tool("tool/traceroute")),
         ToolItem("MTR", "Continuous hop-by-hop monitoring", Icons.Filled.Timeline, Routes.tool("tool/mtr")),
         ToolItem("DNS lookup", "A, AAAA, MX, TXT, CNAME, NS, PTR, CAA", Icons.Filled.Dns, Routes.tool("tool/dns")),
-        ToolItem("Port test", "TCP connectivity to specific ports", Icons.Filled.Lan, Routes.misc("port")),
+        ToolItem("Port test", "TCP & UDP, single ports, ranges and presets", Icons.Filled.Lan, Routes.tool("tool/ports")),
         ToolItem("HTTP/HTTPS test", "Status, timing and headers", Icons.Filled.Http, Routes.misc("http")),
         ToolItem("SSL certificate", "Chain, expiry, SANs, TLS versions", Icons.Filled.Lock, Routes.misc("ssl")),
         ToolItem("Public IP", "Your external IPv4 / IPv6", Icons.Filled.Public, Routes.misc("publicip")),
@@ -415,7 +415,7 @@ fun DiagnosticDetailScreen(id: Long, vm: DiagnosticDetailViewModel = hiltViewMod
         val diag = d ?: return@Column
         ScrollColumn {
             SectionCard("Summary") { Text(diag.summary) }
-            val kind = when (diag.tool) { "PING" -> ReportKind.PING; "TRACEROUTE" -> ReportKind.TRACEROUTE; "MTR" -> ReportKind.MTR; else -> null }
+            val kind = when (diag.tool) { "PING" -> ReportKind.PING; "TRACEROUTE" -> ReportKind.TRACEROUTE; "MTR" -> ReportKind.MTR; "PORT" -> ReportKind.PORTS; else -> null }
             if (kind != null) OutlinedButton(onClick = { nav.navigate(Routes.report(kind, diagId = diag.id)) }) { Text("Export report") }
             when (diag.tool) {
                 "PING" -> runCatching { json.decodeFromString(com.sysadminpro.mobile.feature.reports.PingResultJson.serializer(), diag.resultJson) }.getOrNull()?.let { p ->

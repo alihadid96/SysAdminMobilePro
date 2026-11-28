@@ -39,7 +39,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.sysadminpro.mobile.core.db.AppDatabase
 import com.sysadminpro.mobile.core.db.AuthType
+import com.sysadminpro.mobile.core.db.ConnExtras
 import com.sysadminpro.mobile.core.db.ConnType
+import com.sysadminpro.mobile.proto.mosh.MoshBootstrap
 import com.sysadminpro.mobile.core.db.ConnectionEntity
 import com.sysadminpro.mobile.core.db.CredentialEntity
 import com.sysadminpro.mobile.core.db.FolderEntity
@@ -73,7 +75,7 @@ class ConnectionEditViewModel @Inject constructor(
         var conn = c
         if (!newSecret.isNullOrEmpty()) {
             if (!vault.isUnlocked() && !vault.unlock()) throw VaultLockedException()
-            val type = when { c.authType == AuthType.KEY -> "PRIVATE_KEY"; c.type == ConnType.RDP -> "RDP"; else -> "PASSWORD" }
+            val type = when { c.authType == AuthType.KEY && c.type in listOf(ConnType.SSH, ConnType.MOSH) -> "PRIVATE_KEY"; c.type == ConnType.RDP -> "RDP"; else -> "PASSWORD" }
             val id = vault.save(CredentialEntity(name = credName.ifBlank { "${c.name} credential" }, type = type, username = c.username), newSecret, newPassphrase ?: "")
             conn = conn.copy(credentialId = id)
         }
@@ -92,8 +94,9 @@ fun ConnectionEditScreen(folderId: Long, type: String, id: Long, vm: ConnectionE
     val creds by vm.credentials.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val defaults = vm.settings.value
-    var c by remember { mutableStateOf(ConnectionEntity(folderId = folderId, type = type, name = "", host = "", port = if (type == ConnType.RDP) 3389 else 22,
+    var c by remember { mutableStateOf(ConnectionEntity(folderId = folderId, type = type, name = "", host = "", port = ConnType.defaultPort(type),
         termFontSize = defaults.termFontSize, termTheme = defaults.termTheme)) }
+    var ex by remember { mutableStateOf(ConnExtras()) }
     var loaded by remember { mutableStateOf(id == 0L) }
     var portText by remember { mutableStateOf(c.port.toString()) }
     var secret by remember { mutableStateOf("") }
@@ -106,32 +109,42 @@ fun ConnectionEditScreen(folderId: Long, type: String, id: Long, vm: ConnectionE
 
     LaunchedEffect(id) {
         if (id != 0L) vm.load(id)?.let {
-            c = it; portText = it.port.toString(); credMode = if (it.credentialId != null) "vault" else "prompt"
+            c = it; ex = ConnExtras.of(it); portText = it.port.toString(); credMode = if (it.credentialId != null) "vault" else "prompt"
             widthText = if (it.rdpWidth > 0) it.rdpWidth.toString() else ""; heightText = if (it.rdpHeight > 0) it.rdpHeight.toString() else ""
             loaded = true
         }
     }
     val keyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) secret = readText(ctx, uri) }
 
-    val isSsh = c.type == ConnType.SSH
-    val credType = when { isSsh && c.authType == AuthType.KEY -> "PRIVATE_KEY"; isSsh -> "PASSWORD"; else -> "RDP" }
+    val isSsh = c.type == ConnType.SSH || c.type == ConnType.MOSH
+    val isShell = c.type in ConnType.SHELL
+    val credType = when { isSsh && c.authType == AuthType.KEY -> "PRIVATE_KEY"; isSsh || c.type == ConnType.VNC -> "PASSWORD"; else -> "RDP" }
     val matchingCreds = creds.filter { it.type == credType || (credType == "RDP" && it.type == "PASSWORD") || (credType == "PASSWORD" && it.type == "RDP") }
 
-    Scaffold(topBar = { AppTopBar(if (id == 0L) "New ${c.type} connection" else "Edit ${c.name}", onBack = { nav.popBackStack() }) }) { pad ->
+    Scaffold(topBar = { AppTopBar(if (id == 0L) "New ${ConnType.label(c.type)} connection" else "Edit ${c.name}", onBack = { nav.popBackStack() }) }) { pad ->
         if (!loaded) return@Scaffold
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionCard("Server") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (id == 0L) Dropdown("Protocol", ConnType.ALL, c.type, { t ->
+                        when (t) { ConnType.SSH -> "SSH — secure shell"; ConnType.MOSH -> "Mosh — mobile shell (UDP, roaming)"; ConnType.TELNET -> "Telnet — unencrypted"
+                            ConnType.RDP -> "RDP — Windows Remote Desktop"; else -> "VNC — remote framebuffer" }
+                    }, { t -> c = c.copy(type = t, authType = if (t == ConnType.TELNET || t == ConnType.VNC) AuthType.PASSWORD else c.authType); portText = ConnType.defaultPort(t).toString() })
                     Field(c.name, { c = c.copy(name = it) }, "Display name")
                     Field(c.host, { c = c.copy(host = it.trim()) }, "Hostname, IPv4 or IPv6", keyboard = KeyboardType.Uri)
                     Field(portText, { portText = it.filter { ch -> ch.isDigit() }.take(5) }, "Port", keyboard = KeyboardType.Number)
-                    Field(c.username, { c = c.copy(username = it.trim()) }, "Username")
-                    if (!isSsh) Field(c.domain, { c = c.copy(domain = it.trim()) }, "Domain (optional)")
+                    if (c.type != ConnType.VNC && c.type != ConnType.TELNET) Field(c.username, { c = c.copy(username = it.trim()) }, "Username")
+                    if (c.type == ConnType.RDP) Field(c.domain, { c = c.copy(domain = it.trim()) }, "Domain (optional)")
                     Dropdown("Folder", folders, folders.firstOrNull { it.id == c.folderId } ?: folders.firstOrNull(), { it?.name ?: "" }, { f: FolderEntity? -> if (f != null) c = c.copy(folderId = f.id) })
                 }
             }
-            SectionCard("Authentication") {
+            if (c.type == ConnType.TELNET) SectionCard("Security") {
+                Text("Telnet sends everything, including your login, unencrypted. Log in interactively in the terminal; prefer SSH whenever the device supports it.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            } else SectionCard("Authentication") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (c.type == ConnType.MOSH) Text("Mosh signs in with SSH to start mosh-server, then continues over encrypted UDP.", style = MaterialTheme.typography.bodySmall)
+                    if (c.type == ConnType.VNC) Text("VNC password (leave on \"ask\" for servers without a password).", style = MaterialTheme.typography.bodySmall)
                     if (isSsh) {
                         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                             listOf(AuthType.PASSWORD to "Password", AuthType.KEY to "Private key").forEachIndexed { i, (k, l) ->
@@ -165,7 +178,29 @@ fun ConnectionEditScreen(folderId: Long, type: String, id: Long, vm: ConnectionE
                     }
                 }
             }
-            if (isSsh) SectionCard("Terminal & session") {
+            if (c.type == ConnType.MOSH) SectionCard("Mosh") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field(ex.moshCommand, { ex = ex.copy(moshCommand = it) }, "Server command (blank = default)", singleLine = false,
+                        supporting = "Default: ${MoshBootstrap.DEFAULT_COMMAND.take(60)}…")
+                    Field(ex.moshPorts, { ex = ex.copy(moshPorts = it.filter { ch -> ch.isDigit() || ch == ':' }) }, "UDP port range (e.g. 60000:60010)",
+                        supporting = "Open these UDP ports in the server firewall")
+                }
+            }
+            if (c.type == ConnType.TELNET) SectionCard("Telnet") {
+                Field(ex.telnetTermType, { ex = ex.copy(telnetTermType = it.trim().uppercase()) }, "Terminal type (TTYPE)")
+            }
+            if (c.type == ConnType.VNC) SectionCard("VNC display") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Dropdown("Scaling", listOf("fit", "fill", "1:1"), ex.vncScale, { when (it) { "fit" -> "Fit to screen"; "fill" -> "Fill screen"; else -> "1:1 pixels" } }, { ex = ex.copy(vncScale = it) })
+                    SwitchRow("View only", "Do not send keyboard or mouse input", ex.vncViewOnly) { ex = ex.copy(vncViewOnly = it) }
+                    SwitchRow("Shared session", "Allow other viewers to stay connected", ex.vncShared) { ex = ex.copy(vncShared = it) }
+                    Field(c.timeoutSec.toString(), { c = c.copy(timeoutSec = it.toIntOrNull()?.coerceIn(3, 120) ?: 15) }, "Timeout (s)", keyboard = KeyboardType.Number)
+                }
+            }
+            if (c.type != ConnType.RDP) SectionCard("Reconnection") {
+                SwitchRow("Auto-reconnect", "Reconnect automatically if this connection drops (also enabled globally in Settings)", ex.autoReconnect) { ex = ex.copy(autoReconnect = it) }
+            }
+            if (isShell) SectionCard("Terminal & session") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row {
                         Field(c.timeoutSec.toString(), { c = c.copy(timeoutSec = it.toIntOrNull()?.coerceIn(3, 120) ?: 15) }, "Timeout (s)", Modifier.weight(1f), keyboard = KeyboardType.Number)
@@ -179,7 +214,8 @@ fun ConnectionEditScreen(folderId: Long, type: String, id: Long, vm: ConnectionE
                     }
                     SwitchRow("Session logging", "Save encrypted terminal output when the session ends", c.loggingEnabled) { c = c.copy(loggingEnabled = it) }
                 }
-            } else SectionCard("Remote desktop") {
+            }
+            if (c.type == ConnType.RDP) SectionCard("Remote desktop") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row {
                         Field(widthText, { widthText = it.filter { ch -> ch.isDigit() } }, "Width (blank = fit)", Modifier.weight(1f), keyboard = KeyboardType.Number)
@@ -220,6 +256,7 @@ fun ConnectionEditScreen(folderId: Long, type: String, id: Long, vm: ConnectionE
                 }
                 if (error == null) scope.launch {
                     val final = c.copy(host = Fmt.cleanHost(c.host), port = port!!, tags = Fmt.tags(c.tags).joinToString(","),
+                        extraJson = ConnExtras.encode(ex.copy(tunnels = ConnExtras.of(c).tunnels)),
                         rdpWidth = widthText.toIntOrNull() ?: 0, rdpHeight = heightText.toIntOrNull() ?: 0)
                     vm.save(final, if (credMode == "new") secret else null, if (credMode == "new") passphrase else null, credName)
                         .onSuccess { secret = ""; passphrase = ""; nav.popBackStack() }

@@ -47,4 +47,5 @@ object ReportKind {
     const val PING = "Ping test"; const val TRACEROUTE = "Traceroute"; const val MTR = "MTR"
     const val SECURITY = "Security assessment"; const val VULNS = "Vulnerability findings"
     const val INVENTORY = "Server inventory"; const val COMBINED = "Combined infrastructure"
+    const val PORTS = "Port test"
 }

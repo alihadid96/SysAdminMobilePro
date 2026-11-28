@@ -94,6 +94,23 @@ class ReportBuilder @Inject constructor(
             checks.map { listOf(if (it.passed) "PASS" else it.severity, it.title, it.detail, it.recommendation) }, severityColumn = 0)
     }
 
+    private fun portSections(d: List<DiagnosticEntity>): List<ReportSection> = d.map { diag ->
+        val rows: List<List<String>> = try {
+            val o = kotlinx.serialization.json.Json.parseToJsonElement(diag.resultJson)
+            if (o is kotlinx.serialization.json.JsonObject) (o["results"] as kotlinx.serialization.json.JsonArray).map { e ->
+                val m = e as kotlinx.serialization.json.JsonObject
+                fun f(k: String) = (m[k] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
+                listOf(f("protocol"), f("port"), f("service"), f("state"), f("timeMs").takeIf { it != "-1" }?.let { "$it ms" } ?: "—", f("detail"))
+            } else (o as kotlinx.serialization.json.JsonArray).map { e ->
+                val a = e as kotlinx.serialization.json.JsonArray
+                listOf("TCP", (a[0] as kotlinx.serialization.json.JsonPrimitive).content.removePrefix("TCP "), "", (a[1] as kotlinx.serialization.json.JsonPrimitive).content, "", "")
+            }
+        } catch (_: Exception) { emptyList() }
+        ReportSection("Port test: ${diag.target} (${Fmt.dateTime(diag.createdAt)})", paragraphs = listOf(diag.summary,
+            "UDP note: Open|Filtered means no reply was received; the port may be open with a silent service or filtered by a firewall."),
+            tables = listOf(ReportTable("Ports", listOf("Protocol", "Port", "Service", "State", "Time", "Detail"), rows)))
+    }
+
     private fun pingSections(d: List<DiagnosticEntity>): List<ReportSection> = d.filter { it.tool == "PING" }.mapNotNull { diag ->
         val p = try { json.decodeFromString<PingResultJson>(diag.resultJson) } catch (_: Exception) { return@mapNotNull null }
         ReportSection("Ping — ${diag.target} (${Fmt.dateTime(diag.createdAt)})", keyValues = listOf(
@@ -204,6 +221,13 @@ class ReportBuilder @Inject constructor(
                 sections += pingSections(diags) + traceSections(diags) + mtrSections(diags)
                 if (assessments.isNotEmpty()) sections += ReportSection("Security assessments", tables = listOf(assessmentsTable(assessments)) + assessments.take(10).map { checksTable(it) })
                 if (findings.isNotEmpty()) sections += ReportSection("Findings", tables = listOf(findingsTable(findings)))
+            }
+            ReportKind.PORTS -> {
+                val d = r.diagnosticId?.let { id -> diags.firstOrNull { it.id == id } }
+                val list = if (d != null) listOf(d) else diags.filter { it.tool == "PORT" && (r.folderId == null || it.folderId == r.folderId) && inRange(it.createdAt, r) }
+                diags = list; conns = emptyList(); assessments = emptyList(); findings = emptyList()
+                scope = if (d != null) "Port test of ${d.target}" else "${list.size} port test(s)"
+                sections += portSections(list)
             }
             ReportKind.PING, ReportKind.TRACEROUTE, ReportKind.MTR -> {
                 val d = (r.diagnosticId?.let { id -> diags.firstOrNull { it.id == id } })

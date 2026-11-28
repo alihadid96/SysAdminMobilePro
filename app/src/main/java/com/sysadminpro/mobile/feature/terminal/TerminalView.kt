@@ -68,6 +68,16 @@ class TerminalView(context: Context) : View(context) {
     var onStickyConsumed: () -> Unit = {}
     var onFontSizeChanged: (Int) -> Unit = {}
     var onInputLine: (String) -> Unit = {}
+    /** Called when a long-press text selection starts (true) or is cleared (false). */
+    var onSelectionChanged: (Boolean) -> Unit = {}
+
+    // Selection in visible-cell coordinates at [selOffset] scroll position.
+    private var selActive = false
+    private var selDragging = false
+    private var selR1 = 0; private var selC1 = 0; private var selR2 = 0; private var selC2 = 0
+    private var selOffset = 0
+    private val selPaint = Paint().apply { color = 0x6622D3EE }
+    val hasSelection get() = selActive
 
     private val lineBuffer = StringBuilder()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE }
@@ -96,9 +106,40 @@ class TerminalView(context: Context) : View(context) {
     }
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onSingleTapUp(e: MotionEvent): Boolean { showKeyboard(); return true }
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            if (selActive) { clearSelection(); return true }
+            val emu = emulator
+            if (emu != null && emu.mouseTracking != 0 && scrollOffset == 0) {
+                val (r, c) = cellAt(e.x, e.y)
+                emu.encodeMouse(0, c, r, true)?.let { write(it) }
+                emu.encodeMouse(0, c, r, false)?.let { write(it) }
+                return true
+            }
+            showKeyboard(); return true
+        }
+        override fun onLongPress(e: MotionEvent) {
+            val (r, c) = cellAt(e.x, e.y)
+            selR1 = r; selC1 = c; selR2 = r; selC2 = c; selOffset = scrollOffset
+            // expand to the word under the finger
+            emulator?.let { emu ->
+                val row = emu.rowAt(r, scrollOffset)
+                fun isWord(x: Int) = x in row.ch.indices && row.ch[x] != 32 && row.ch[x] != TerminalEmulator.WIDE_TAIL
+                if (isWord(c)) { var a = c; var b = c; while (isWord(a - 1)) a--; while (isWord(b + 1)) b++; selC1 = a; selC2 = b }
+            }
+            selActive = true; selDragging = true
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            onSelectionChanged(true); invalidate()
+        }
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
             val emu = emulator ?: return false
+            if (selDragging) return true
+            if (emu.mouseTracking != 0 && emu.isAltScreen) {
+                scrollAccum += dy
+                val (r, c) = cellAt(e2.x, e2.y)
+                while (scrollAccum > charH) { emu.encodeMouse(65, c, r, true)?.let { write(it) }; scrollAccum -= charH }
+                while (scrollAccum < -charH) { emu.encodeMouse(64, c, r, true)?.let { write(it) }; scrollAccum += charH }
+                return true
+            }
             if (emu.isAltScreen) {
                 // Forward as arrow keys for full-screen apps (less, vim)
                 scrollAccum += dy
@@ -130,6 +171,12 @@ class TerminalView(context: Context) : View(context) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (selDragging) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> { val (r, c) = cellAt(event.x, event.y); selR2 = r; selC2 = c; invalidate(); return true }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { selDragging = false; gestures.onTouchEvent(event); return true }
+            }
+        }
         scaler.onTouchEvent(event)
         if (!scaler.isInProgress) gestures.onTouchEvent(event)
         return true
@@ -142,6 +189,28 @@ class TerminalView(context: Context) : View(context) {
     }
 
     fun scrollToBottom() { scrollOffset = 0; invalidate() }
+
+    private fun cellAt(x: Float, y: Float): Pair<Int, Int> {
+        val emu = emulator ?: return 0 to 0
+        return (y / charH).toInt().coerceIn(0, emu.rows - 1) to (x / charW).toInt().coerceIn(0, emu.cols - 1)
+    }
+
+    fun selectedText(): String {
+        val emu = emulator ?: return ""
+        if (!selActive) return ""
+        return emu.textRange(selR1, selC1, selR2, selC2, selOffset)
+    }
+
+    fun selectAll() {
+        val emu = emulator ?: return
+        selR1 = 0; selC1 = 0; selR2 = emu.rows - 1; selC2 = emu.cols - 1; selOffset = scrollOffset
+        selActive = true; selDragging = false; onSelectionChanged(true); invalidate()
+    }
+
+    fun clearSelection() {
+        if (!selActive) return
+        selActive = false; selDragging = false; onSelectionChanged(false); invalidate()
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -215,12 +284,23 @@ class TerminalView(context: Context) : View(context) {
                             while (i < text.length) {
                                 val cp = text.codePointAt(i)
                                 val len = Character.charCount(cp)
-                                if (cp != 32) canvas.drawText(text, i, i + len, cx * charW, top + ascent, paint)
+                                if (cp != 32 && cp != TerminalEmulator.WIDE_TAIL) canvas.drawText(text, i, i + len, cx * charW, top + ascent, paint)
                                 i += len; cx++
                             }
                         }
                     }
                     x = end
+                }
+            }
+            if (selActive) {
+                val (a, b) = if (selR1 < selR2 || (selR1 == selR2 && selC1 <= selC2)) (selR1 to selC1) to (selR2 to selC2) else (selR2 to selC2) to (selR1 to selC1)
+                val shift = scrollOffset - selOffset
+                for (r in a.first..b.first) {
+                    val y = r + shift
+                    if (y !in 0 until rows) continue
+                    val from = if (r == a.first) a.second else 0
+                    val to = if (r == b.first) b.second else cols - 1
+                    canvas.drawRect(from * charW, y * charH, (to + 1) * charW, (y + 1) * charH, selPaint)
                 }
             }
             if (scrollOffset == 0 && emu.cursorVisible) {
@@ -300,6 +380,7 @@ class TerminalView(context: Context) : View(context) {
     }
 
     private fun write(s: String) {
+        if (selActive && !selDragging) clearSelection()
         scrollToBottom()
         client?.write(s.toByteArray(Charsets.UTF_8))
     }
@@ -325,10 +406,10 @@ class TerminalView(context: Context) : View(context) {
             KeyEvent.KEYCODE_PAGE_UP -> tilde(5)
             KeyEvent.KEYCODE_PAGE_DOWN -> tilde(6)
             KeyEvent.KEYCODE_INSERT -> tilde(2)
-            KeyEvent.KEYCODE_F1 -> "\u001bOP"
-            KeyEvent.KEYCODE_F2 -> "\u001bOQ"
-            KeyEvent.KEYCODE_F3 -> "\u001bOR"
-            KeyEvent.KEYCODE_F4 -> "\u001bOS"
+            KeyEvent.KEYCODE_F1 -> if (mod > 1) "\u001b[1;${mod}P" else "\u001bOP"
+            KeyEvent.KEYCODE_F2 -> if (mod > 1) "\u001b[1;${mod}Q" else "\u001bOQ"
+            KeyEvent.KEYCODE_F3 -> if (mod > 1) "\u001b[1;${mod}R" else "\u001bOR"
+            KeyEvent.KEYCODE_F4 -> if (mod > 1) "\u001b[1;${mod}S" else "\u001bOS"
             KeyEvent.KEYCODE_F5 -> tilde(15)
             KeyEvent.KEYCODE_F6 -> tilde(17)
             KeyEvent.KEYCODE_F7 -> tilde(18)

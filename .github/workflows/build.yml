@@ -39,7 +39,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq inetutils-telnetd tigervnc-standalone-server tigervnc-tools > /dev/null || true
           sudo nohup setsid systemd-socket-activate -l 2323 --inetd -a /usr/sbin/telnetd -E /bin/bash > $RUNNER_TEMP/telnetd.log 2>&1 &
           mkdir -p ~/.vnc && echo vncpass | vncpasswd -f > ~/.vnc/passwd && chmod 600 ~/.vnc/passwd
-          nohup setsid Xvnc :8 -rfbport 5908 -SecurityTypes VncAuth -PasswordFile ~/.vnc/passwd -geometry 1024x768 -depth 24 > $RUNNER_TEMP/xvnc.log 2>&1 &
+          nohup setsid Xvnc :8 -rfbport 5908 -interface 127.0.0.1 -SecurityTypes VncAuth -PasswordFile ~/.vnc/passwd -geometry 1024x768 -depth 24 > $RUNNER_TEMP/xvnc.log 2>&1 &
           sleep 3
           DISPLAY=:8 xsetroot -solid '#336699' || true
           sudo ss -ltn | grep -q ':2323 ' && echo "TEST_TELNET_PORT=2323" >> $GITHUB_ENV || { echo "::warning::telnetd not listening"; cat $RUNNER_TEMP/telnetd.log; }
@@ -77,6 +77,7 @@ jobs:
           print(f"::notice::TESTS passed={len(passed)} failed={len(failed)} skipped={len(skipped)} | PASSED: {', '.join(passed)} | SKIPPED: {', '.join(skipped)}")
           for n,m in failed[:9]: print(f"::error::FAILED {n}: {m}")
           PY
+          (sudo ss -ltnp | grep 5908; tail -15 $RUNNER_TEMP/xvnc.log) | tr '\n' '|' | sed 's/^/::warning::VNCDEBUG /'; echo
           if [ ! -d app/build/test-results ]; then grep -E "^e: |error:|What went wrong" test.log | head -40 | sed 's/^/::error::/' ; fi
 
       - name: Decode release keystore (optional)

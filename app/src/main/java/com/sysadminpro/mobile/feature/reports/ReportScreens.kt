@@ -94,7 +94,7 @@ class ReportsViewModel @Inject constructor(
     }
 }
 
-private val KINDS = listOf(ReportKind.FOLDER, ReportKind.SSH, ReportKind.RDP, ReportKind.PING, ReportKind.TRACEROUTE, ReportKind.MTR,
+private val KINDS = listOf(ReportKind.FOLDER, ReportKind.SSH, ReportKind.RDP, ReportKind.PING, ReportKind.TRACEROUTE, ReportKind.MTR, ReportKind.PORTS,
     ReportKind.SECURITY, ReportKind.VULNS, ReportKind.INVENTORY, ReportKind.COMBINED)
 
 private fun parseDate(s: String): Long? = try { if (s.isBlank()) null else SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(s.trim())?.time } catch (_: Exception) { null }
@@ -141,10 +141,10 @@ fun ReportGeneratorScreen(initialKind: String, folderId: Long, connId: Long, dia
             SectionCard("Report type") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Dropdown("Type", KINDS, kind, { it }, { kind = it })
-                    if (needsFolder || kind in listOf(ReportKind.VULNS, ReportKind.INVENTORY, ReportKind.PING, ReportKind.TRACEROUTE, ReportKind.MTR, ReportKind.SECURITY))
+                    if (needsFolder || kind in listOf(ReportKind.VULNS, ReportKind.INVENTORY, ReportKind.PING, ReportKind.TRACEROUTE, ReportKind.MTR, ReportKind.PORTS, ReportKind.SECURITY))
                         Dropdown(if (needsFolder) "Folder" else "Folder (optional)", listOf<FolderEntity?>(null) + folders, folder, { it?.name ?: if (needsFolder) "Select…" else "All folders" }, { folder = it })
                     if (needsConn) {
-                        val list = conns.filter { it.type == (if (kind == ReportKind.SSH) ConnType.SSH else ConnType.RDP) }
+                        val list = conns.filter { it.type in (if (kind == ReportKind.SSH) ConnType.SHELL else ConnType.DESKTOP) }
                         Dropdown("Connection", listOf<ConnectionEntity?>(null) + list, conn, { it?.let { c -> "${c.name} (${c.host})" } ?: "Select…" }, { conn = it })
                     }
                     if (diagId > 0) Text("Single diagnostic run #$diagId", style = MaterialTheme.typography.bodySmall)

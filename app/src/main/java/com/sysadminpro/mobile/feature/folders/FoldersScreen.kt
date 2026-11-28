@@ -318,7 +318,10 @@ fun AddConnectionFab(folderId: Long) {
         ExtendedFloatingActionButton(onClick = { open = true }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Add") })
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem(text = { Text("Add SSH server") }, leadingIcon = { Icon(Icons.Filled.Terminal, null) }, onClick = { open = false; nav.navigate(Routes.editConnection(folderId, ConnType.SSH)) })
+            DropdownMenuItem(text = { Text("Add Mosh server") }, leadingIcon = { Icon(Icons.Filled.Terminal, null) }, onClick = { open = false; nav.navigate(Routes.editConnection(folderId, ConnType.MOSH)) })
+            DropdownMenuItem(text = { Text("Add Telnet device") }, leadingIcon = { Icon(Icons.Filled.Terminal, null) }, onClick = { open = false; nav.navigate(Routes.editConnection(folderId, ConnType.TELNET)) })
             DropdownMenuItem(text = { Text("Add RDP server") }, leadingIcon = { Icon(Icons.Filled.Computer, null) }, onClick = { open = false; nav.navigate(Routes.editConnection(folderId, ConnType.RDP)) })
+            DropdownMenuItem(text = { Text("Add VNC server") }, leadingIcon = { Icon(Icons.Filled.Computer, null) }, onClick = { open = false; nav.navigate(Routes.editConnection(folderId, ConnType.VNC)) })
         }
     }
 }

@@ -152,6 +152,7 @@ fun SettingsScreen(vm: SettingsViewModel = hiltViewModel()) {
                 Spacer(Modifier.height(8.dp))
                 Dropdown("Scrollback lines", listOf(1000, 3000, 5000, 10000), s.scrollback, { "$it" }, { v -> vm.settings.update { it.copy(scrollback = v) } })
             }
+            PowerSection(s, vm)
             SectionCard("Diagnostics & audit limits") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Dropdown("Default ping count", listOf(4, 5, 10, 20, 50, 100), s.pingCount, { "$it" }, { v -> vm.settings.update { it.copy(pingCount = v) } })
@@ -309,6 +310,36 @@ fun KnownHostsScreen(vm: SettingsViewModel = hiltViewModel()) {
                     }
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun PowerSection(s: com.sysadminpro.mobile.core.prefs.Settings, vm: SettingsViewModel) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+    var unrestricted by remember { mutableStateOf(pm.isIgnoringBatteryOptimizations(ctx.packageName)) }
+    var notifOk by remember { mutableStateOf(android.os.Build.VERSION.SDK_INT < 33 ||
+        androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
+    val notifLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { notifOk = it }
+    androidx.compose.runtime.LaunchedEffect(Unit) { unrestricted = pm.isIgnoringBatteryOptimizations(ctx.packageName) }
+    SectionCard("Connections & power") {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SwitchRow("Keep screen awake", "While an SSH, Mosh, Telnet, VNC or RDP session is open on screen. Released when you leave the session.", s.keepScreenOn) { v -> vm.settings.update { it.copy(keepScreenOn = v) } }
+            SwitchRow("Keep connections alive in background", "Hold a CPU wake lock while sessions, tunnels or transfers are active (uses more battery).", s.keepConnectionsAlive) { v -> vm.settings.update { it.copy(keepConnectionsAlive = v) } }
+            SwitchRow("Automatic reconnection", "Reconnect dropped SSH, Telnet, VNC sessions and tunnels when the network returns", s.autoReconnect) { v -> vm.settings.update { it.copy(autoReconnect = v) } }
+            if (s.autoReconnect) Dropdown("Reconnect attempts", listOf(3, 5, 10, 20), s.reconnectAttempts, { "$it attempts" }, { v -> vm.settings.update { it.copy(reconnectAttempts = v) } })
+            SwitchRow("Background transfer notifications", "Progress and completion/failure notices for SFTP transfers", s.transferNotifications) { v -> vm.settings.update { it.copy(transferNotifications = v) } }
+            SwitchRow("Interruption alerts", "Notify when a session or tunnel drops while the app is in the background", s.interruptionAlerts) { v -> vm.settings.update { it.copy(interruptionAlerts = v) } }
+            SwitchRow("VNC clipboard sync", "Copy text cut on the remote desktop to this device", s.vncClipboardSync) { v -> vm.settings.update { it.copy(vncClipboardSync = v) } }
+            if (!notifOk) androidx.compose.material3.OutlinedButton(onClick = { notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications") }
+            Text(if (unrestricted) "Battery optimization: unrestricted — background sessions are least likely to be stopped."
+                else "Battery optimization is on. Android may pause background sessions after a while; Mosh resumes automatically, others can auto-reconnect.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!unrestricted) androidx.compose.material3.OutlinedButton(onClick = {
+                try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {}
+            }) { Text("Battery optimization settings…") }
         }
     }
 }

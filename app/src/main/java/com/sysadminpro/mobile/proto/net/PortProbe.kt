@@ -83,6 +83,8 @@ object PortProbe {
         return out.toList()
     }
 
+    fun parsePortsOrEmpty(spec: String): List<Int> = try { if (spec.isBlank()) emptyList() else parsePorts(spec) } catch (_: Exception) { emptyList() }
+
     fun resolve(host: String): InetAddress = InetAddress.getByName(host.trim().removePrefix("[").removeSuffix("]"))
 
     fun tcp(host: String, addr: InetAddress, port: Int, timeoutMs: Int): ProbeResult {

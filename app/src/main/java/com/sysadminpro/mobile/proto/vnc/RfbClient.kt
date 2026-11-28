@@ -25,6 +25,10 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
     var onClipboard: (String) -> Unit = {}
     var onBell: () -> Unit = {}
     var onClosed: (String) -> Unit = {}
+    /** Server refused a SetDesktopSize request (status code per RFB ExtendedDesktopSize). */
+    var onResizeRejected: (Int) -> Unit = {}
+    /** True once the server announced ExtendedDesktopSize support (remote resolution can be changed). */
+    @Volatile var supportsResize = false; private set
 
     var width = 0; private set
     var height = 0; private set
@@ -125,7 +129,7 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
     }
 
     private fun setEncodings() {
-        val enc = intArrayOf(ENC_ZRLE, ENC_HEXTILE, ENC_COPYRECT, ENC_RRE, ENC_RAW, ENC_DESKTOP_SIZE, ENC_LAST_RECT)
+        val enc = intArrayOf(ENC_ZRLE, ENC_HEXTILE, ENC_COPYRECT, ENC_RRE, ENC_RAW, ENC_EXT_DESKTOP_SIZE, ENC_DESKTOP_SIZE, ENC_LAST_RECT)
         synchronized(output) {
             output.writeByte(2); output.writeByte(0); output.writeShort(enc.size)
             enc.forEach { output.writeInt(it) }
@@ -140,6 +144,13 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
             it.writeByte(3); it.writeByte(if (incremental) 1 else 0)
             it.writeShort(x); it.writeShort(y); it.writeShort(w); it.writeShort(h)
         }
+    }
+
+    /** Asks the server to change the remote desktop resolution (ExtendedDesktopSize / SetDesktopSize). */
+    fun setDesktopSize(w: Int, h: Int) = send {
+        it.writeByte(251); it.writeByte(0); it.writeShort(w); it.writeShort(h)
+        it.writeByte(1); it.writeByte(0)
+        it.writeInt(0); it.writeShort(0); it.writeShort(0); it.writeShort(w); it.writeShort(h); it.writeInt(0)
     }
 
     fun pointer(buttonMask: Int, x: Int, y: Int) = send {
@@ -191,6 +202,13 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
                 ENC_HEXTILE -> readHextile(x, y, w, h)
                 ENC_ZRLE -> readZrle(x, y, w, h)
                 ENC_DESKTOP_SIZE -> { resizeFramebuffer(w, h); continue }
+                ENC_EXT_DESKTOP_SIZE -> {
+                    val screens = input.readUnsignedByte(); input.skipFully(3 + screens * 16)
+                    supportsResize = true
+                    if (y == 0 && (w != width || h != height) && w > 0 && h > 0) resizeFramebuffer(w, h)
+                    else if (y != 0) onResizeRejected(y)
+                    continue
+                }
                 ENC_LAST_RECT -> break
                 else -> throw IllegalStateException("Server sent unsupported encoding $enc")
             }
@@ -379,7 +397,7 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
     companion object {
         const val SEC_NONE = 1; const val SEC_VNC = 2
         const val ENC_RAW = 0; const val ENC_COPYRECT = 1; const val ENC_RRE = 2; const val ENC_HEXTILE = 5; const val ENC_ZRLE = 16
-        const val ENC_DESKTOP_SIZE = -223; const val ENC_LAST_RECT = -224
+        const val ENC_DESKTOP_SIZE = -223; const val ENC_LAST_RECT = -224; const val ENC_EXT_DESKTOP_SIZE = -308
 
         /** VNC authentication: DES-encrypt the challenge with the password (max 8 chars, bit-reversed bytes). */
         fun desResponse(password: String, challenge: ByteArray): ByteArray {

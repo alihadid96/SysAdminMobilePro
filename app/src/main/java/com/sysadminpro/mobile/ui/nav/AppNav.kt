@@ -59,6 +59,11 @@ import com.sysadminpro.mobile.feature.network.PingScreen
 import com.sysadminpro.mobile.feature.network.ToolsScreen
 import com.sysadminpro.mobile.feature.network.TracerouteScreen
 import com.sysadminpro.mobile.feature.rdp.RdpScreen
+import com.sysadminpro.mobile.feature.vnc.VncScreen
+import com.sysadminpro.mobile.feature.files.FileManagerScreen
+import com.sysadminpro.mobile.feature.tunnels.TunnelsScreen
+import com.sysadminpro.mobile.feature.network.PortTestScreen
+import com.sysadminpro.mobile.feature.connections.ConnectionManagerScreen
 import com.sysadminpro.mobile.feature.reports.ReportGeneratorScreen
 import com.sysadminpro.mobile.feature.reports.ReportsListScreen
 import com.sysadminpro.mobile.feature.security.AssessmentDetailScreen
@@ -134,6 +139,11 @@ fun AppRoot() {
                         TerminalScreen(it.arguments?.getString("sessionId"))
                     }
                     composable("rdp/{sessionId}") { RdpScreen(it.arguments?.getString("sessionId") ?: "") }
+                    composable("vnc/{sessionId}") { VncScreen(it.arguments?.getString("sessionId") ?: "") }
+                    composable("files/{connId}", listOf(navArgument("connId") { type = NavType.LongType })) { FileManagerScreen(it.arguments!!.getLong("connId")) }
+                    composable("tunnels/{connId}", listOf(navArgument("connId") { type = NavType.LongType })) { TunnelsScreen(it.arguments!!.getLong("connId")) }
+                    composable("connections") { ConnectionManagerScreen() }
+                    toolRoute("tool/ports") { t, f, c -> PortTestScreen(t, f, c) }
                     toolRoute("tool/ping") { t, f, c -> PingScreen(t, f, c) }
                     toolRoute("tool/traceroute") { t, f, c -> TracerouteScreen(t, f, c) }
                     toolRoute("tool/mtr") { t, f, c -> MtrScreen(t, f, c) }

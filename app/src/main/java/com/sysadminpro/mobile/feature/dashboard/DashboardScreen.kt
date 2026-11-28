@@ -93,12 +93,12 @@ data class DashState(
 
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
-    db: AppDatabase, ssh: SshManager, rdp: RdpManager, private val checker: StatusChecker,
+    db: AppDatabase, ssh: SshManager, rdp: RdpManager, vnc: com.sysadminpro.mobile.feature.vnc.VncManager, private val checker: StatusChecker,
 ) : ViewModel() {
     val checking = MutableStateFlow(false)
-    private val base = combine(db.folders().observeAll(), db.connections().observeAll(), ssh.sessions, rdp.sessions) { f, c, s, r ->
+    private val base = combine(db.folders().observeAll(), db.connections().observeAll(), ssh.sessions, rdp.sessions, vnc.sessions) { f, c, s, r, v ->
         DashState(
-            folders = f.size, ssh = c.count { it.type == ConnType.SSH }, rdp = c.count { it.type == ConnType.RDP }, active = s.size + r.size,
+            folders = f.size, ssh = c.count { it.type in ConnType.SHELL }, rdp = c.count { it.type in ConnType.DESKTOP }, active = s.size + r.size + v.size,
             online = c.count { it.lastStatus == "ONLINE" }, offline = c.count { it.lastStatus == "OFFLINE" }, unknown = c.count { it.lastStatus == "UNKNOWN" },
             recent = c.filter { it.lastConnectedAt != null }.sortedByDescending { it.lastConnectedAt }.take(5),
             favorites = c.filter { it.favorite }.take(8),
@@ -164,7 +164,8 @@ fun DashboardScreen(vm: DashboardViewModel = hiltViewModel()) {
                     AssistChip(onClick = { nav.navigate(Routes.tool("tool/traceroute")) }, label = { Text("Traceroute") }, leadingIcon = { Icon(Icons.Filled.Route, null) })
                     AssistChip(onClick = { nav.navigate(Routes.tool("tool/mtr")) }, label = { Text("MTR") }, leadingIcon = { Icon(Icons.Filled.Timeline, null) })
                     AssistChip(onClick = { nav.navigate(Routes.tool("tool/dns")) }, label = { Text("DNS") }, leadingIcon = { Icon(Icons.Filled.Dns, null) })
-                    AssistChip(onClick = { nav.navigate(Routes.misc("port")) }, label = { Text("Port test") }, leadingIcon = { Icon(Icons.Filled.Lan, null) })
+                    AssistChip(onClick = { nav.navigate("connections") }, label = { Text("Connections") }, leadingIcon = { Icon(Icons.Filled.Lan, null) })
+                    AssistChip(onClick = { nav.navigate(Routes.tool("tool/ports")) }, label = { Text("Port test") }, leadingIcon = { Icon(Icons.Filled.Lan, null) })
                     AssistChip(onClick = { nav.navigate(Routes.runAssessment()) }, label = { Text("Assess") }, leadingIcon = { Icon(Icons.Filled.Shield, null) })
                     AssistChip(onClick = { nav.navigate("reports") }, label = { Text("Reports") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Article, null) })
                 }
