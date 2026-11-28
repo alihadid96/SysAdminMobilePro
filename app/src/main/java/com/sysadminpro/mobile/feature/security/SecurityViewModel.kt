@@ -50,7 +50,7 @@ class SecurityViewModel @Inject constructor(
     }
     fun deleteAsset(a: AssetEntity) = viewModelScope.launch { db.assets().delete(a.id) }
 
-    fun runRemote(c: ConnectionEntity, types: List<String>, password: String? = null) = viewModelScope.launch {
+    fun runRemote(c: ConnectionEntity, types: List<String>, password: String? = null): kotlinx.coroutines.Job = viewModelScope.launch {
         busy.value = true; message.value = null
         try {
             val ids = engine.runRemote(c, types, password)
