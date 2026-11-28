@@ -44,10 +44,10 @@ jobs:
       - name: Report compile errors
         if: failure()
         run: |
-          grep -E "^e: |error:|What went wrong|Could not|FAILED|Unresolved|> " build.log | head -120 > errs.txt || true
+          grep -vE "^> Task|^w: " build.log | grep -E -A3 "^e: |error:|What went wrong|Could not|Unresolved|Execution failed" | grep -vE "^--$" | head -150 > errs.txt || true
           i=0
           while IFS= read -r line; do
-            i=$((i+1)); [ $i -gt 45 ] && break
+            i=$((i+1)); [ $i -gt 48 ] && break
             msg=$(echo "$line" | sed 's#file:///home/runner/work/SysAdminMobilePro/SysAdminMobilePro/app/src/main/java/com/sysadminpro/mobile/##' | cut -c1-900)
             echo "::error::$msg"
           done < errs.txt
