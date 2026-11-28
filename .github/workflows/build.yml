@@ -24,28 +24,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Start real test servers (sshd, mosh-server, telnetd, VNC)
-        run: |
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server mosh htop tmux vim nano less x11-xserver-utils > /dev/null
-          sudo useradd -m -s /bin/bash tester || true
-          echo 'tester:T3st-Pass!' | sudo chpasswd
-          printf 'PasswordAuthentication yes\nKbdInteractiveAuthentication yes\nAllowTcpForwarding yes\nUsePAM yes\n' | sudo tee /etc/ssh/sshd_config.d/00-ci.conf > /dev/null
-          sudo mkdir -p /run/sshd
-          sudo systemctl restart ssh || sudo service ssh restart
-          ssh-keygen -t ed25519 -N 'key-pass' -f $RUNNER_TEMP/id_test -q
-          sudo mkdir -p /home/tester/.ssh
-          sudo cp $RUNNER_TEMP/id_test.pub /home/tester/.ssh/authorized_keys
-          sudo chown -R tester:tester /home/tester/.ssh; sudo chmod 700 /home/tester/.ssh; sudo chmod 600 /home/tester/.ssh/authorized_keys
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq inetutils-telnetd tigervnc-standalone-server tigervnc-tools > /dev/null || true
-          sudo nohup setsid systemd-socket-activate -l 2323 --inetd -a /usr/sbin/telnetd -E /bin/bash > $RUNNER_TEMP/telnetd.log 2>&1 &
-          mkdir -p ~/.vnc && echo vncpass | vncpasswd -f > ~/.vnc/passwd && chmod 600 ~/.vnc/passwd
-          nohup setsid Xvnc :8 -rfbport 5908 -interface 127.0.0.1 -SecurityTypes VncAuth -PasswordFile ~/.vnc/passwd -geometry 1024x768 -depth 24 > $RUNNER_TEMP/xvnc.log 2>&1 &
-          sleep 3
-          DISPLAY=:8 xsetroot -solid '#336699' || true
-          sudo ss -ltn | grep -q ':2323 ' && echo "TEST_TELNET_PORT=2323" >> $GITHUB_ENV || { echo "::warning::telnetd not listening"; cat $RUNNER_TEMP/telnetd.log; }
-          sudo ss -ltn | grep -q ':5908 ' && echo "TEST_VNC_PORT=5908" >> $GITHUB_ENV || { echo "::warning::Xvnc not listening"; tail -20 $RUNNER_TEMP/xvnc.log; }
-          which mosh-server && echo "TEST_MOSH=1" >> $GITHUB_ENV
-          sleep 1; sudo ss -ltnp | grep -E ':(22|2323|5908) ' || true
+        run: bash ci/start-test-servers.sh
 
       - name: Integration tests against the real servers
         id: tests
@@ -59,7 +38,6 @@ jobs:
           TEST_VNC_PASS: vncpass
         run: |
           set -o pipefail
-          echo "::warning::VNCPROBE port=$TEST_VNC_PORT $(python3 -c "import socket;s=socket.create_connection(('127.0.0.1',int('${TEST_VNC_PORT:-5908}')),3);print(s.recv(12))" 2>&1 | tail -1)"
           gradle --no-daemon testReleaseUnitTest 2>&1 | tee test.log
 
       - name: Test report
@@ -78,12 +56,6 @@ jobs:
           print(f"::notice::TESTS passed={len(passed)} failed={len(failed)} skipped={len(skipped)} | PASSED: {', '.join(passed)} | SKIPPED: {', '.join(skipped)}")
           for n,m in failed[:9]: print(f"::error::FAILED {n}: {m}")
           PY
-          echo "::warning::VNCPROBE-AFTER $(python3 -c "import socket;s=socket.create_connection(('127.0.0.1',5908),3);print(s.recv(12))" 2>&1 | tail -1) | $(pgrep -a Xvnc)"
-          cat > /tmp/P.java <<'JV'
-          public class P { public static void main(String[] a) throws Exception { try (var s = new java.net.Socket()) { s.connect(new java.net.InetSocketAddress("127.0.0.1", 5908), 3000); System.out.println("java-ok " + s.getInputStream().read()); } catch (Exception e) { System.out.println("java-fail " + e); } } }
-          JV
-          echo "::warning::JAVAPROBE $(java /tmp/P.java 2>&1 | tail -1)"
-          (tail -8 $RUNNER_TEMP/xvnc.log) | tr '\n' '|' | sed 's/^/::warning::VNCDEBUG /'; echo
           if [ ! -d app/build/test-results ]; then grep -E "^e: |error:|What went wrong" test.log | head -40 | sed 's/^/::error::/' ; fi
 
       - name: Decode release keystore (optional)
@@ -136,3 +108,57 @@ jobs:
           body: |
             Install `SysAdminMobilePro-v1.1.0.apk` on Android 8.0+.
             The `.aab` is for Play Store distribution.
+
+  device-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start real test servers (sshd, mosh-server, telnetd, VNC)
+        run: bash ci/start-test-servers.sh
+
+      - name: Build app and instrumentation APKs
+        run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
+
+      - name: Run on-device tests on an Android emulator
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.serverHost=10.0.2.2
+
+      - name: Device test report
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          passed=[]; failed=[]; skipped=[]
+          for f in glob.glob('app/build/outputs/androidTest-results/connected/**/*.xml', recursive=True):
+              for tc in ET.parse(f).getroot().iter('testcase'):
+                  name=tc.get('name'); fl=tc.find('failure')
+                  if fl is None: fl=tc.find('error')
+                  if tc.find('skipped') is not None: skipped.append(name)
+                  elif fl is not None: failed.append((name,(fl.get('message') or fl.text or '')[:700].replace('\n',' | ')))
+                  else: passed.append(name)
+          print(f"::notice::DEVICE TESTS passed={len(passed)} failed={len(failed)} skipped={len(skipped)} | PASSED: {', '.join(passed)}")
+          for n,m in failed[:9]: print(f"::error::DEVICE FAILED {n}: {m}")
+          PY

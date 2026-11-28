@@ -48,7 +48,8 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
 
     /** Connects, authenticates and initialises the session. Throws [RfbAuthException] on bad passwords. */
     fun connect(password: String?, timeoutMs: Int = 15000, shared: Boolean = true) {
-        socket = Socket().apply { tcpNoDelay = true; keepAlive = true; connect(InetSocketAddress(host, port), timeoutMs); soTimeout = timeoutMs }
+        val target = InetSocketAddress(host, port) // resolve outside apply{}: inside it `port` would mean Socket.port (0)
+        socket = Socket().also { it.tcpNoDelay = true; it.keepAlive = true; it.connect(target, timeoutMs); it.soTimeout = timeoutMs }
         input = DataInputStream(CountingStream(BufferedInputStream(socket.getInputStream(), 65536)))
         output = DataOutputStream(socket.getOutputStream())
         open = true
