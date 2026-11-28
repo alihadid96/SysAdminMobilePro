@@ -78,7 +78,12 @@ jobs:
           print(f"::notice::TESTS passed={len(passed)} failed={len(failed)} skipped={len(skipped)} | PASSED: {', '.join(passed)} | SKIPPED: {', '.join(skipped)}")
           for n,m in failed[:9]: print(f"::error::FAILED {n}: {m}")
           PY
-          (sudo ss -ltnp | grep 5908; tail -15 $RUNNER_TEMP/xvnc.log) | tr '\n' '|' | sed 's/^/::warning::VNCDEBUG /'; echo
+          echo "::warning::VNCPROBE-AFTER $(python3 -c "import socket;s=socket.create_connection(('127.0.0.1',5908),3);print(s.recv(12))" 2>&1 | tail -1) | $(pgrep -a Xvnc)"
+          cat > /tmp/P.java <<'JV'
+          public class P { public static void main(String[] a) throws Exception { try (var s = new java.net.Socket()) { s.connect(new java.net.InetSocketAddress("127.0.0.1", 5908), 3000); System.out.println("java-ok " + s.getInputStream().read()); } catch (Exception e) { System.out.println("java-fail " + e); } } }
+          JV
+          echo "::warning::JAVAPROBE $(java /tmp/P.java 2>&1 | tail -1)"
+          (tail -8 $RUNNER_TEMP/xvnc.log) | tr '\n' '|' | sed 's/^/::warning::VNCDEBUG /'; echo
           if [ ! -d app/build/test-results ]; then grep -E "^e: |error:|What went wrong" test.log | head -40 | sed 's/^/::error::/' ; fi
 
       - name: Decode release keystore (optional)
@@ -113,8 +118,8 @@ jobs:
       - name: Collect outputs
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/*.apk dist/SysAdminMobilePro-v1.0.0.apk
-          cp app/build/outputs/bundle/release/*.aab dist/SysAdminMobilePro-v1.0.0.aab
+          cp app/build/outputs/apk/release/*.apk dist/SysAdminMobilePro-v1.1.0.apk
+          cp app/build/outputs/bundle/release/*.aab dist/SysAdminMobilePro-v1.1.0.aab
 
       - uses: actions/upload-artifact@v4
         with:
@@ -125,9 +130,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: SysAdmin Mobile Pro v1.0.0 (build ${{ github.run_number }})
+          name: SysAdmin Mobile Pro v1.1.0 (build ${{ github.run_number }})
           make_latest: true
           files: dist/*
           body: |
-            Install `SysAdminMobilePro-v1.0.0.apk` on Android 8.0+.
+            Install `SysAdminMobilePro-v1.1.0.apk` on Android 8.0+.
             The `.aab` is for Play Store distribution.

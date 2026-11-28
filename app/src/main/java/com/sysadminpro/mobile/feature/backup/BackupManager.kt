@@ -103,7 +103,7 @@ class BackupManager @Inject constructor(
             "${it.name} (${it.type} ${it.username}@${it.host}): " + (it.credentialId?.let { id -> "vault credential '${creds[id]?.name}' — re-enter ${if (it.authType == "KEY") "private key" else "password"}" } ?: "password prompted at connect")
         }
         val logsAllowed = includeLogs && password != null
-        val meta = BackupMetadata(appVersion = "1.0.0", createdAt = System.currentTimeMillis(), rootFolderIds = rootIds, folders = folders,
+        val meta = BackupMetadata(appVersion = com.sysadminpro.mobile.BuildConfig.VERSION_NAME, createdAt = System.currentTimeMillis(), rootFolderIds = rootIds, folders = folders,
             secretsToReenter = secrets, includesTerminalLogs = logsAllowed)
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { z ->
