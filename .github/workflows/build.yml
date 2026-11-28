@@ -1,0 +1,75 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Decode release keystore (optional)
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/release.jks
+            echo "SIGNING_KEYSTORE=$RUNNER_TEMP/release.jks" >> $GITHUB_ENV
+          fi
+
+      - name: Build release APK and AAB
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          gradle --no-daemon assembleRelease bundleRelease 2>&1 | tee build.log
+
+      - name: Report compile errors
+        if: failure()
+        run: |
+          grep -E "^e: |error:|What went wrong|Could not|FAILED|Unresolved|> " build.log | head -120 > errs.txt || true
+          i=0
+          while IFS= read -r line; do
+            i=$((i+1)); [ $i -gt 45 ] && break
+            msg=$(echo "$line" | sed 's#file:///home/runner/work/SysAdminMobilePro/SysAdminMobilePro/app/src/main/java/com/sysadminpro/mobile/##' | cut -c1-900)
+            echo "::error::$msg"
+          done < errs.txt
+
+      - name: Collect outputs
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk dist/SysAdminMobilePro-v1.0.0.apk
+          cp app/build/outputs/bundle/release/*.aab dist/SysAdminMobilePro-v1.0.0.aab
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SysAdminMobilePro
+          path: dist/*
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: SysAdmin Mobile Pro v1.0.0 (build ${{ github.run_number }})
+          make_latest: true
+          files: dist/*
+          body: |
+            Install `SysAdminMobilePro-v1.0.0.apk` on Android 8.0+.
+            The `.aab` is for Play Store distribution.

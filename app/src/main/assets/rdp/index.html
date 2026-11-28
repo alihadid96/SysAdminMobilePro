@@ -1,0 +1,125 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+  html, body { margin: 0; height: 100%; background: #05080f; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+  #display { position: absolute; left: 0; top: 0; }
+  #msg { position: absolute; left: 0; right: 0; top: 45%; text-align: center; color: #7dd3fc; font: 14px sans-serif; }
+</style>
+<script>var module = { exports: {} };</script>
+<script src="guacamole-common.min.js"></script>
+<script>var Guacamole = module.exports;</script>
+</head>
+<body>
+<div id="display"></div>
+<div id="msg">Connecting to remote desktop…</div>
+<script>
+(function () {
+  var Android = window.AndroidRdp;
+
+  // Tunnel bridged to the native guacd socket (handshake already done natively).
+  var tunnel = new Guacamole.Tunnel();
+  tunnel.connect = function () { tunnel.setState(Guacamole.Tunnel.State.OPEN); };
+  tunnel.disconnect = function () { tunnel.setState(Guacamole.Tunnel.State.CLOSED); Android.disconnect(); };
+  tunnel.sendMessage = function () {
+    if (!tunnel.isConnected()) return;
+    var parts = [];
+    for (var i = 0; i < arguments.length; i++) {
+      var s = String(arguments[i]);
+      parts.push(Array.from(s).length + '.' + s);
+    }
+    Android.send(parts.join(',') + ';');
+  };
+
+  var parser = new Guacamole.Parser();
+  parser.oninstruction = function (op, args) { if (tunnel.oninstruction) tunnel.oninstruction(op, args); };
+  window.guacReceive = function (data) {
+    try { parser.receive(data); } catch (e) { Android.log('parse error: ' + e); }
+  };
+  window.guacClosed = function (reason) {
+    tunnel.setState(Guacamole.Tunnel.State.CLOSED);
+    document.getElementById('msg').textContent = reason || 'Disconnected';
+    document.getElementById('msg').style.display = 'block';
+  };
+
+  var client = new Guacamole.Client(tunnel);
+  var display = client.getDisplay();
+  var el = display.getElement();
+  document.getElementById('display').appendChild(el);
+
+  function fit() {
+    var w = display.getWidth(), h = display.getHeight();
+    if (!w || !h) return;
+    var s = Math.min(window.innerWidth / w, window.innerHeight / h);
+    display.scale(s);
+    var d = document.getElementById('display');
+    d.style.left = Math.max(0, (window.innerWidth - w * s) / 2) + 'px';
+    d.style.top = Math.max(0, (window.innerHeight - h * s) / 2) + 'px';
+    document.getElementById('msg').style.display = 'none';
+  }
+  display.onresize = fit;
+
+  client.onstatechange = function (s) { Android.state(String(s)); };
+  client.onerror = function (st) { Android.error((st && st.message) ? st.message : ('Remote error ' + (st ? st.code : ''))); };
+  client.onclipboard = function (stream, mimetype) {
+    if (!/^text\//.test(mimetype)) return;
+    var reader = new Guacamole.StringReader(stream);
+    var data = '';
+    reader.ontext = function (t) { data += t; };
+    reader.onend = function () { Android.clipboard(data); };
+  };
+  window.sendClipboard = function (text) {
+    var stream = client.createClipboardStream('text/plain');
+    var writer = new Guacamole.StringWriter(stream);
+    writer.sendText(text);
+    writer.sendEnd();
+  };
+
+  // Pointer input: touchpad (relative, default on phones), touchscreen (direct), and real mouse.
+  var mode = 'touchpad';
+  function sendMouse(e) { client.sendMouseState(e.state, true); }
+  var touchpad = new Guacamole.Mouse.Touchpad(el);
+  touchpad.onEach(['mousedown', 'mousemove', 'mouseup'], function (e) { if (mode === 'touchpad') sendMouse(e); });
+  var touchscreen = new Guacamole.Mouse.Touchscreen(el);
+  touchscreen.onEach(['mousedown', 'mousemove', 'mouseup'], function (e) { if (mode === 'touchscreen') sendMouse(e); });
+  var mouse = new Guacamole.Mouse(el);
+  mouse.onEach(['mousedown', 'mousemove', 'mouseup'], sendMouse);
+  display.showCursor(true);
+  window.setMode = function (m) { mode = m; display.showCursor(m === 'touchpad'); };
+
+  // Keyboard: physical keyboards and the Android soft keyboard via an input sink.
+  var sink = new Guacamole.InputSink();
+  document.body.appendChild(sink.getElement());
+  var keyboard = new Guacamole.Keyboard(document);
+  keyboard.listenTo(sink.getElement());
+  keyboard.onkeydown = function (k) { client.sendKeyEvent(1, k); };
+  keyboard.onkeyup = function (k) { client.sendKeyEvent(0, k); };
+  window.showKeyboard = function () { sink.focus(); };
+  window.sendKeys = function (keys) {
+    for (var i = 0; i < keys.length; i++) client.sendKeyEvent(1, keys[i]);
+    for (var j = keys.length - 1; j >= 0; j--) client.sendKeyEvent(0, keys[j]);
+  };
+  window.disconnectClient = function () { client.disconnect(); };
+
+  function size() {
+    var r = Math.min(window.devicePixelRatio || 1, 2);
+    return [Math.round(window.innerWidth * r), Math.round(window.innerHeight * r), Math.round(96 * r)];
+  }
+  var resizeTimer = null;
+  window.addEventListener('resize', function () {
+    fit();
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { var s = size(); if (Android.autoSize()) client.sendSize(s[0], s[1]); }, 400);
+  });
+
+  window.addEventListener('load', function () {
+    var s = size();
+    client.connect('');
+    Android.ready(s[0], s[1], s[2]);
+  });
+})();
+</script>
+</body>
+</html>
