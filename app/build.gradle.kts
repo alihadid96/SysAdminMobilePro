@@ -54,6 +54,10 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.all { it.testLogging { events("passed", "skipped", "failed"); showStandardStreams = false; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
+    }
     lint {
         checkReleaseBuilds = false
         abortOnError = false
@@ -111,4 +115,6 @@ dependencies {
     implementation("org.slf4j:slf4j-nop:2.0.13")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation("junit:junit:4.13.2")
 }

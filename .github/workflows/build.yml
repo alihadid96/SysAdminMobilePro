@@ -23,6 +23,58 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Start real test servers (sshd, mosh-server, telnetd, VNC)
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server mosh htop tmux vim nano less busybox xvfb x11vnc x11-xserver-utils > /dev/null
+          sudo useradd -m -s /bin/bash tester || true
+          echo 'tester:T3st-Pass!' | sudo chpasswd
+          printf 'PasswordAuthentication yes\nKbdInteractiveAuthentication yes\nAllowTcpForwarding yes\nUsePAM yes\n' | sudo tee /etc/ssh/sshd_config.d/00-ci.conf > /dev/null
+          sudo mkdir -p /run/sshd
+          sudo systemctl restart ssh || sudo service ssh restart
+          ssh-keygen -t ed25519 -N 'key-pass' -f $RUNNER_TEMP/id_test -q
+          sudo mkdir -p /home/tester/.ssh
+          sudo cp $RUNNER_TEMP/id_test.pub /home/tester/.ssh/authorized_keys
+          sudo chown -R tester:tester /home/tester/.ssh; sudo chmod 700 /home/tester/.ssh; sudo chmod 600 /home/tester/.ssh/authorized_keys
+          (sudo busybox telnetd -p 2323 -l /bin/bash && echo "TEST_TELNET_PORT=2323" >> $GITHUB_ENV) || echo "::warning::busybox telnetd unavailable"
+          (Xvfb :7 -screen 0 1024x768x24 > /dev/null 2>&1 &) ; sleep 2
+          DISPLAY=:7 xsetroot -solid '#336699'
+          x11vnc -display :7 -rfbport 5907 -passwd vncpass -forever -shared -bg -quiet -o $RUNNER_TEMP/x11vnc.log && echo "TEST_VNC_PORT=5907" >> $GITHUB_ENV
+          which mosh-server && echo "TEST_MOSH=1" >> $GITHUB_ENV
+          sleep 1; sudo ss -ltnp | grep -E ':(22|2323|5907) ' || true
+
+      - name: Integration tests against the real servers
+        id: tests
+        continue-on-error: true
+        env:
+          TEST_SSH_HOST: 127.0.0.1
+          TEST_SSH_USER: tester
+          TEST_SSH_PASS: 'T3st-Pass!'
+          TEST_SSH_KEY: ${{ runner.temp }}/id_test
+          TEST_SSH_KEY_PASS: key-pass
+          TEST_VNC_PASS: vncpass
+        run: |
+          set -o pipefail
+          gradle --no-daemon testReleaseUnitTest 2>&1 | tee test.log
+
+      - name: Test report
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          passed=[]; failed=[]; skipped=[]
+          for f in glob.glob('app/build/test-results/testReleaseUnitTest/*.xml'):
+              for tc in ET.parse(f).getroot().iter('testcase'):
+                  name=tc.get('name'); fl=tc.find('failure')
+                  if fl is None: fl=tc.find('error')
+                  if tc.find('skipped') is not None: skipped.append(name)
+                  elif fl is not None: failed.append((name,(fl.get('message') or fl.text or '')[:700].replace('\n',' | ')))
+                  else: passed.append(name)
+          print(f"::notice::TESTS passed={len(passed)} failed={len(failed)} skipped={len(skipped)} | PASSED: {', '.join(passed)} | SKIPPED: {', '.join(skipped)}")
+          for n,m in failed[:9]: print(f"::error::FAILED {n}: {m}")
+          PY
+          if [ ! -d app/build/test-results ]; then grep -E "^e: |error:|What went wrong" test.log | head -40 | sed 's/^/::error::/' ; fi
+
       - name: Decode release keystore (optional)
         env:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}

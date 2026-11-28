@@ -34,13 +34,15 @@ class TerminalEmulator(
             }
         }
 
+        fun copy(): Row = Row(0).also { r -> r.ch = ch.copyOf(); r.fg = fg.copyOf(); r.bg = bg.copyOf(); r.at = at.copyOf(); r.wrapped = wrapped }
+
         fun copyCell(src: Int, dst: Int) {
             ch[dst] = ch[src]; fg[dst] = fg[src]; bg[dst] = bg[src]; at[dst] = at[src]
         }
 
         fun text(): String {
             val sb = StringBuilder()
-            for (c in ch) sb.appendCodePoint(if (c == 0) 32 else c)
+            for (c in ch) if (c != WIDE_TAIL) sb.appendCodePoint(c)
             return sb.toString().trimEnd()
         }
     }
@@ -59,6 +61,10 @@ class TerminalEmulator(
     var cursorVisible = true; private set
     var appCursorKeys = false; private set
     var bracketedPaste = false; private set
+    /** Mouse tracking mode requested by the application: 0 (off), 9, 1000, 1002 or 1003. */
+    var mouseTracking = 0; private set
+    var mouseSgr = false; private set
+    var appKeypad = false; private set
     var title: String = ""; private set
     var onTitle: (String) -> Unit = {}
     var onBell: () -> Unit = {}
@@ -171,7 +177,9 @@ class TerminalEmulator(
             'M' -> reverseIndex()
             'H' -> if (cursorX < cols) tabs[cursorX] = true
             'c' -> reset()
-            '=', '>', '\\', 'N', 'O' -> {}
+            '=' -> appKeypad = true
+            '>' -> appKeypad = false
+            '\\', 'N', 'O' -> {}
             else -> {}
         }
     }
@@ -214,6 +222,7 @@ class TerminalEmulator(
     private fun pRaw(i: Int): Int = if (i < paramCount) params[i] else 0
 
     private fun dispatchCsi(f: Char) {
+        if (intermediate == '!' && f == 'p') { softReset(); return }
         if (intermediate != 0.toChar()) return // e.g. DECSCUSR "CSI Ps SP q": ignore
         if (privateMarker == '?') { when (f) { 'h' -> setPrivateModes(true); 'l' -> setPrivateModes(false) }; return }
         if (privateMarker == '>') { if (f == 'c') respond("\u001b[>0;276;0c"); return }
@@ -274,6 +283,8 @@ class TerminalEmulator(
                 1048 -> if (on) saveCursor() else restoreCursor()
                 1049 -> if (on) { saveCursor(); switchScreen(true, clear = true) } else { switchScreen(false, false); restoreCursor() }
                 2004 -> bracketedPaste = on
+                9, 1000, 1002, 1003 -> mouseTracking = if (on) params[i] else 0
+                1006 -> mouseSgr = on
             }
         }
     }
@@ -332,6 +343,9 @@ class TerminalEmulator(
         var c = cp
         val graphics = if (useG1) g1Graphics else g0Graphics
         if (graphics && c in 0x5F..0x7E) c = LINE_DRAWING[c - 0x5F].code
+        val w = charWidth(c)
+        if (w == 0) return // combining marks are not composed; skip to keep the grid aligned
+        if (w == 2 && cursorX >= cols - 1 && autoWrap) { if (cols < 2) return; wrapPending = true }
         if (wrapPending && autoWrap) {
             screen[cursorY].wrapped = true
             cursorX = 0
@@ -342,7 +356,69 @@ class TerminalEmulator(
         if (insertMode) for (x in cols - 1 downTo cursorX + 1) row.copyCell(x - 1, x)
         row.ch[cursorX] = c; row.fg[cursorX] = fgColor; row.bg[cursorX] = bgColor; row.at[cursorX] = attrs
         lastChar = c
+        if (w == 2 && cursorX < cols - 1) {
+            cursorX++
+            row.ch[cursorX] = WIDE_TAIL; row.fg[cursorX] = fgColor; row.bg[cursorX] = bgColor; row.at[cursorX] = attrs
+        }
         if (cursorX >= cols - 1) wrapPending = true else cursorX++
+    }
+
+    private fun softReset() {
+        cursorVisible = true; originMode = false; autoWrap = true; insertMode = false; appCursorKeys = false; appKeypad = false
+        scrollTop = 0; scrollBottom = rows - 1; fgColor = DEFAULT; bgColor = DEFAULT; attrs = 0
+        g0Graphics = false; g1Graphics = false; useG1 = false; wrapPending = false
+        saved = Saved(0, 0, DEFAULT, DEFAULT, 0, false, false)
+    }
+
+    /**
+     * Encodes a mouse event for the application, or returns null when mouse reporting is off.
+     * [button]: 0 left, 1 middle, 2 right, 64 wheel up, 65 wheel down. Coordinates are 0-based cells.
+     */
+    @Synchronized
+    fun encodeMouse(button: Int, col: Int, row: Int, press: Boolean, motion: Boolean = false): String? {
+        if (mouseTracking == 0) return null
+        if (motion && mouseTracking < 1002) return null
+        if (mouseTracking == 9 && !press) return null
+        val x = col.coerceIn(0, cols - 1) + 1
+        val y = row.coerceIn(0, rows - 1) + 1
+        var b = button + if (motion) 32 else 0
+        return if (mouseSgr) "\u001b[<$b;$x;${y}${if (press) 'M' else 'm'}"
+        else {
+            if (!press) b = 3
+            if (x > 223 || y > 223) null else "\u001b[M" + (32 + b).toChar() + (32 + x).toChar() + (32 + y).toChar()
+        }
+    }
+
+    /** Deep copy of the visible state (screens, cursor, modes) without scrollback. */
+    @Synchronized
+    fun snapshot(): TerminalEmulator = TerminalEmulator(cols, rows, 0).also { it.copyStateFrom(this) }
+
+    /** Replaces this emulator's visible state with [other]'s, keeping local scrollback. */
+    fun copyFrom(other: TerminalEmulator) {
+        val o = other.snapshot()
+        synchronized(this) { copyStateFrom(o) }
+    }
+
+    private fun copyStateFrom(o: TerminalEmulator) {
+        cols = o.cols; rows = o.rows
+        main = Array(o.main.size) { o.main[it].copy() }
+        alt = Array(o.alt.size) { o.alt[it].copy() }
+        isAltScreen = o.isAltScreen
+        screen = if (isAltScreen) alt else main
+        cursorX = o.cursorX; cursorY = o.cursorY; cursorVisible = o.cursorVisible
+        appCursorKeys = o.appCursorKeys; bracketedPaste = o.bracketedPaste; appKeypad = o.appKeypad
+        mouseTracking = o.mouseTracking; mouseSgr = o.mouseSgr
+        if (title != o.title) { title = o.title; onTitle(title) }
+        fgColor = o.fgColor; bgColor = o.bgColor; attrs = o.attrs
+        scrollTop = o.scrollTop; scrollBottom = o.scrollBottom
+        autoWrap = o.autoWrap; wrapPending = o.wrapPending; originMode = o.originMode; insertMode = o.insertMode
+        tabs = o.tabs.copyOf(); g0Graphics = o.g0Graphics; g1Graphics = o.g1Graphics; useG1 = o.useG1; lastChar = o.lastChar
+        saved = o.saved
+        state = o.state; o.params.copyInto(params); paramCount = o.paramCount; paramStarted = o.paramStarted
+        privateMarker = o.privateMarker; intermediate = o.intermediate
+        osc.setLength(0); osc.append(o.osc); charsetTarget = o.charsetTarget
+        utf8Remaining = o.utf8Remaining; utf8Code = o.utf8Code
+        scrollback.forEach { it.resize(cols) }
     }
 
     private fun tab() {
@@ -459,6 +535,7 @@ class TerminalEmulator(
         cursorX = 0; cursorY = 0; fgColor = DEFAULT; bgColor = DEFAULT; attrs = 0
         scrollTop = 0; scrollBottom = rows - 1; autoWrap = true; wrapPending = false; originMode = false
         insertMode = false; appCursorKeys = false; bracketedPaste = false; cursorVisible = true
+        mouseTracking = 0; mouseSgr = false; appKeypad = false
         g0Graphics = false; g1Graphics = false; useG1 = false
         tabs = BooleanArray(cols) { it % 8 == 0 }
     }
@@ -503,6 +580,23 @@ class TerminalEmulator(
         return if (idx >= 0) screen[idx] else scrollback.elementAtOrNull(scrollback.size + idx) ?: Row(cols)
     }
 
+    /** Text between two visible cells (inclusive, row-major) at scroll [offset]; wrapped rows are joined. */
+    @Synchronized
+    fun textRange(r1: Int, c1: Int, r2: Int, c2: Int, offset: Int): String {
+        val (sr, sc, er, ec) = if (r1 < r2 || (r1 == r2 && c1 <= c2)) listOf(r1, c1, r2, c2) else listOf(r2, c2, r1, c1)
+        val sb = StringBuilder()
+        for (y in sr..er) {
+            val row = rowAt(y, offset)
+            val from = if (y == sr) sc else 0
+            val to = if (y == er) ec else row.ch.size - 1
+            val line = StringBuilder()
+            for (x in from..to.coerceAtMost(row.ch.size - 1)) { val c = row.ch[x]; if (c != WIDE_TAIL) line.appendCodePoint(c) }
+            sb.append(if (y == er) line else line.toString().trimEnd())
+            if (y != er && !row.wrapped) sb.append('\n')
+        }
+        return sb.toString()
+    }
+
     @Synchronized
     fun screenText(): String = screen.joinToString("\n") { it.text() }.trimEnd()
 
@@ -518,6 +612,21 @@ class TerminalEmulator(
 
     companion object {
         const val DEFAULT = -1
+        /** Placeholder stored in the right half of a double-width character. */
+        const val WIDE_TAIL = 0
+
+        /** Display width of a code point: 0 for combining marks, 2 for East Asian wide/emoji, else 1. */
+        fun charWidth(c: Int): Int = when {
+            c < 0x300 -> 1
+            c in 0x0300..0x036F || c in 0x0483..0x0489 || c in 0x0591..0x05BD || c in 0x0610..0x061A || c in 0x064B..0x065F ||
+                c in 0x1AB0..0x1AFF || c in 0x1DC0..0x1DFF || c in 0x200B..0x200F || c in 0x20D0..0x20FF || c in 0xFE00..0xFE0F ||
+                c in 0xFE20..0xFE2F || c == 0x200D -> 0
+            c in 0x1100..0x115F || c in 0x2E80..0x303E || c in 0x3041..0x33FF || c in 0x3400..0x4DBF || c in 0x4E00..0x9FFF ||
+                c in 0xA000..0xA4CF || c in 0xAC00..0xD7A3 || c in 0xF900..0xFAFF || c in 0xFE30..0xFE4F || c in 0xFF00..0xFF60 ||
+                c in 0xFFE0..0xFFE6 || c in 0x1F300..0x1F64F || c in 0x1F900..0x1F9FF || c in 0x1F680..0x1F6FF ||
+                c in 0x20000..0x2FFFD || c in 0x30000..0x3FFFD -> 2
+            else -> 1
+        }
         const val TRUECOLOR = 0x1000000
         const val BOLD = 1; const val DIM = 2; const val ITALIC = 4; const val UNDERLINE = 8
         const val BLINK = 16; const val INVERSE = 32; const val HIDDEN = 64; const val STRIKE = 128
