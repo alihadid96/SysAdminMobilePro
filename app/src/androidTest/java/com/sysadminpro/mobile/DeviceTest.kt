@@ -141,12 +141,20 @@ class DeviceTest {
         val bmp = s.bitmap!!
         val px = bmp.getPixel(bmp.width / 2, bmp.height / 2)
         assertEquals("centre pixel", 0xFF336699.toInt(), px)
+        // Touch and keyboard events arrive on the UI thread.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            s.client!!.pointer(1, 20, 20); s.client!!.pointer(0, 20, 20); s.client!!.key(true, 0x61); s.client!!.key(false, 0x61)
+            s.client!!.clipboard("hello")
+        }
+        Thread.sleep(1500)
+        assertTrue("VNC still connected after UI-thread input: ${s.state.value}", s.state.value is VncState.Connected)
         e.vnc().close(s)
     }
 
     @Test fun sftpOnDevice() {
         val c = profile(ConnType.SSH, 22)
-        val conn = runBlocking { e.transfers().acquire(c, pass) }
+        // Called on the main thread, exactly like the file manager screen (regression: NetworkOnMainThreadException).
+        val conn = runBlocking(kotlinx.coroutines.Dispatchers.Main) { e.transfers().acquire(c, pass) }
         try {
             val sftp = conn.ssh.newSFTPClient()
             val data = ByteArray(5 * 1024 * 1024) { (it % 251).toByte() }
@@ -174,7 +182,8 @@ class DeviceTest {
             s.connect(InetSocketAddress.createUnresolved("localhost", 22), 10000); s.soTimeout = 10000
             assertTrue(String(ByteArray(7).also { s.getInputStream().read(it) }).startsWith("SSH-2.0"))
         }
-        e.tunnels().stopAll(c.id)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { e.tunnels().stop(c.id, local.id); e.tunnels().stopAll(c.id) }
+        Thread.sleep(1000)
     }
 
     @Test fun tcpProbeOnDevice() {

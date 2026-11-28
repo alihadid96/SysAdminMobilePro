@@ -67,7 +67,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class TunnelsViewModel @Inject constructor(private val db: AppDatabase, val tunnels: TunnelManager) : ViewModel() {
+class TunnelsViewModel @Inject constructor(private val db: AppDatabase, val tunnels: TunnelManager,
+    private val vault: com.sysadminpro.mobile.core.security.VaultRepository) : ViewModel() {
     val connection = MutableStateFlow<ConnectionEntity?>(null)
     val error = MutableStateFlow<String?>(null)
     val needPassword = MutableStateFlow<List<TunnelRule>?>(null)
@@ -83,7 +84,10 @@ class TunnelsViewModel @Inject constructor(private val db: AppDatabase, val tunn
     fun start(rules: List<TunnelRule>, password: String? = null) {
         val c = connection.value ?: return
         error.value = null
-        tunnels.start(c, rules, password) { e -> if (e == "PASSWORD_REQUIRED") needPassword.value = rules else error.value = e }
+        viewModelScope.launch {
+            if (!vault.ensureUnlockedFor(c.credentialId)) { error.value = "Unlock the credential vault to start tunnels."; return@launch }
+            tunnels.start(c, rules, password) { e -> if (e == "PASSWORD_REQUIRED") needPassword.value = rules else error.value = e }
+        }
     }
 }
 

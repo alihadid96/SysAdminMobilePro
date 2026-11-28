@@ -201,7 +201,7 @@ class TunnelManager @Inject constructor(
 
     fun stop(connId: Long, ruleId: String) {
         val g = _groups.value[connId] ?: return
-        g.closers.remove(ruleId)?.invoke()
+        g.closers.remove(ruleId)?.let { close -> scope.launch { close() } } // network I/O: never on the UI thread
         g.running -= ruleId
         g.set(ruleId, TunnelState(TunnelStatus.STOPPED))
         if (g.running.isEmpty()) disconnect(g)
@@ -210,7 +210,8 @@ class TunnelManager @Inject constructor(
 
     fun stopAll(connId: Long) {
         val g = _groups.value[connId] ?: return
-        g.closers.values.forEach { it() }; g.closers.clear()
+        val closers = g.closers.values.toList(); g.closers.clear()
+        scope.launch { closers.forEach { try { it() } catch (_: Exception) {} } }
         g.running.toList().forEach { g.set(it, TunnelState(TunnelStatus.STOPPED)) }
         g.running.clear()
         disconnect(g)

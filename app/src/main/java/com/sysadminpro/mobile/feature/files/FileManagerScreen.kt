@@ -104,6 +104,7 @@ class FileManagerViewModel @Inject constructor(
     @ApplicationContext private val ctx: Context,
     private val db: AppDatabase,
     val transfers: TransferManager,
+    private val vault: com.sysadminpro.mobile.core.security.VaultRepository,
 ) : ViewModel() {
     private val prefs = ctx.getSharedPreferences("files", Context.MODE_PRIVATE)
     val connection = MutableStateFlow<ConnectionEntity?>(null)
@@ -133,12 +134,14 @@ class FileManagerViewModel @Inject constructor(
         val c = connection.value ?: return
         viewModelScope.launch {
             loading.value = true; error.value = null
+            if (!vault.ensureUnlockedFor(c.credentialId)) { error.value = "Unlock the credential vault to browse this server."; loading.value = false; return@launch }
             try {
                 val sc = transfers.acquire(c, password)
                 conn = sc
                 val home = withContext(Dispatchers.IO) { try { sc.browser.canonicalize(".") } catch (_: Exception) { "/" } }
                 navigate(home)
             } catch (e: SftpNeedsPasswordException) { needPassword.value = true }
+            catch (e: com.sysadminpro.mobile.core.security.VaultLockedException) { error.value = "Credential vault is locked. Tap refresh to unlock." }
             catch (e: Exception) { error.value = "SFTP unavailable: ${SshManager.friendly(e)}" }
             loading.value = false
         }
@@ -156,7 +159,7 @@ class FileManagerViewModel @Inject constructor(
         }
     }
 
-    fun refresh() = navigate(path.value)
+    fun refresh() { if (conn == null) open(null) else navigate(path.value) }
     fun up() = navigate(SftpCore.parent(path.value))
     fun toggleHidden() { showHidden.value = !showHidden.value; refresh() }
     fun toggle(e: RemoteEntry) { selection.value = selection.value.let { if (e.path in it) it - e.path else it + e.path } }
@@ -195,6 +198,7 @@ class FileManagerViewModel @Inject constructor(
 
     fun upload(uris: List<Uri>): String {
         val c = connection.value ?: return "No connection"
+        if (conn == null) return "Not connected to the server yet — fix the error above first."
         uris.forEach { transfers.upload(c, it, path.value) }
         localSelection.value = emptySet()
         return "${uris.size} upload(s) queued to ${path.value}"

@@ -172,14 +172,22 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
         it.writeByte(6); it.write(ByteArray(3)); it.writeInt(b.size); it.write(b)
     }
 
+    /** Single writer thread: input events come from the UI thread, where Android forbids network I/O. */
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "vnc-tx").apply { isDaemon = true } }
+
     // Not inline: ART's verifier rejects inlined lambdas inside synchronized+try blocks.
     private fun send(block: (DataOutputStream) -> Unit) {
         if (!open) return
-        val ok = try {
-            synchronized(output) { block(output); output.flush() }
-            true
-        } catch (e: Exception) { false }
-        if (!ok) close("Connection lost")
+        try {
+            writer.execute {
+                if (!open) return@execute
+                val ok = try {
+                    synchronized(output) { block(output); output.flush() }
+                    true
+                } catch (e: Exception) { false }
+                if (!ok) close("Connection lost")
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
     }
 
     /** Message loop; blocks until the connection ends. Requests a full frame first. */
@@ -381,6 +389,7 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
     fun close(reason: String = "Disconnected") {
         if (!open) return
         open = false
+        writer.shutdown()
         try { socket.close() } catch (_: Exception) {}
         onClosed(reason)
     }

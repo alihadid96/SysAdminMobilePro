@@ -37,6 +37,16 @@ class VaultRepository(
 
     fun lock() { _unlocked.value = false }
 
+    /**
+     * Makes sure the vault credential linked to a profile can be read, prompting for biometrics / device PIN if needed.
+     * Returns false if the user cancels. Profiles without a vault credential always return true.
+     */
+    suspend fun ensureUnlockedFor(credentialId: Long?): Boolean {
+        if (credentialId == null) return true
+        val cred = get(credentialId) ?: return true
+        return !cred.requireAuth || isUnlocked() || unlock()
+    }
+
     suspend fun unlock(): Boolean {
         val ok = DeviceAuth.authenticate("Unlock credential vault", "Biometric, fingerprint or device PIN")
         if (ok) {

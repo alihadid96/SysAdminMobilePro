@@ -125,7 +125,10 @@ class TransferManager @Inject constructor(
 
     // ------------------------------------------------------------ connection pool
 
-    suspend fun acquire(c: ConnectionEntity, password: String? = null): SftpConnection = poolLock.withLock {
+    /** Opens (or reuses) the profile's SSH+SFTP connection. All network work happens on the IO dispatcher. */
+    suspend fun acquire(c: ConnectionEntity, password: String? = null): SftpConnection = kotlinx.coroutines.withContext(Dispatchers.IO) { acquireIo(c, password) }
+
+    private suspend fun acquireIo(c: ConnectionEntity, password: String?): SftpConnection = poolLock.withLock {
         if (password != null) passwords[c.id] = password
         pool[c.id]?.let { if (it.alive()) { it.refs++; return@withLock it } else { try { it.ssh.disconnect() } catch (_: Exception) {}; pool.remove(c.id) } }
         val client = try { sshManager.connectClient(c, passwords[c.id]) } catch (e: com.sysadminpro.mobile.feature.ssh.NeedsPasswordException) { throw SftpNeedsPasswordException() }
@@ -204,7 +207,11 @@ class TransferManager @Inject constructor(
     private suspend fun runTransfer(item: TransferItem, c: ConnectionEntity, resume: Boolean) {
         val r0 = item.state.value
         val conn = try { acquire(c) } catch (e: Exception) {
-            finish(item, TransferRecord.FAILED, if (e is SftpNeedsPasswordException) "Password required — open the file manager to sign in" else SshManager.friendly(e)); return
+            finish(item, TransferRecord.FAILED, when (e) {
+                is SftpNeedsPasswordException -> "Password required — open the file manager to sign in"
+                is com.sysadminpro.mobile.core.security.VaultLockedException -> "Credential vault is locked — open the file manager and unlock it, then resume"
+                else -> SshManager.friendly(e)
+            }); return
         }
         var sftp: SFTPClient? = null
         try {
