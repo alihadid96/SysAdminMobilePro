@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.hasScrollAction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,10 +30,7 @@ import com.sysadminpro.mobile.proto.net.PortState
 import com.sysadminpro.mobile.proto.sftp.SftpCore
 import com.sysadminpro.mobile.proto.sftp.TransferControl
 import com.sysadminpro.mobile.proto.sftp.TransferOutcome
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
-import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -47,15 +45,6 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.Socket
 
-@EntryPoint
-@InstallIn(SingletonComponent::class)
-interface TestEntry {
-    fun db(): AppDatabase
-    fun ssh(): SshManager
-    fun vnc(): VncManager
-    fun tunnels(): TunnelManager
-    fun transfers(): TransferManager
-}
 
 /**
  * Runs on an Android emulator inside CI. 10.0.2.2 is the CI machine, where OpenSSH, mosh-server,
@@ -69,7 +58,7 @@ class DeviceTest {
     private val host = args.getString("serverHost") ?: "10.0.2.2"
     private val user = args.getString("sshUser") ?: "tester"
     private val pass = args.getString("sshPass") ?: "T3st-Pass!"
-    private val e by lazy { EntryPointAccessors.fromApplication(ApplicationProvider.getApplicationContext<android.app.Application>(), TestEntry::class.java) }
+    private val e by lazy { EntryPointAccessors.fromApplication(ApplicationProvider.getApplicationContext<android.app.Application>(), com.sysadminpro.mobile.core.di.AppEntryPoint::class.java) }
 
     @Before fun acceptHostKeys() {
         Thread {
@@ -100,7 +89,9 @@ class DeviceTest {
         exists("Keep screen awake")
         tap("Tools"); exists("Port test"); tap("Port test"); exists("Start test")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        tap("Home"); tap("Connections"); exists("Search name, host, user, tag, folder")
+        tap("Home")
+        compose.onAllNodesWithText("Connections").onFirst().performScrollTo().performClick(); compose.waitForIdle()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("live sessions", substring = true).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun sshTerminalRunsHtopFullScreenOnDevice() {

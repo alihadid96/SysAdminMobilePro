@@ -29,6 +29,9 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
     var onResizeRejected: (Int) -> Unit = {}
     /** True once the server announced ExtendedDesktopSize support (remote resolution can be changed). */
     @Volatile var supportsResize = false; private set
+    /** Status of the last ExtendedDesktopSize notification (0 = OK, 1 prohibited, 2 out of resources, 3 invalid layout). */
+    @Volatile var lastResizeStatus = -1; private set
+    private var screenId = 0
 
     var width = 0; private set
     var height = 0; private set
@@ -151,7 +154,7 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
     fun setDesktopSize(w: Int, h: Int) = send {
         it.writeByte(251); it.writeByte(0); it.writeShort(w); it.writeShort(h)
         it.writeByte(1); it.writeByte(0)
-        it.writeInt(0); it.writeShort(0); it.writeShort(0); it.writeShort(w); it.writeShort(h); it.writeInt(0)
+        it.writeInt(screenId); it.writeShort(0); it.writeShort(0); it.writeShort(w); it.writeShort(h); it.writeInt(0)
     }
 
     fun pointer(buttonMask: Int, x: Int, y: Int) = send {
@@ -204,8 +207,13 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
                 ENC_ZRLE -> readZrle(x, y, w, h)
                 ENC_DESKTOP_SIZE -> { resizeFramebuffer(w, h); continue }
                 ENC_EXT_DESKTOP_SIZE -> {
-                    val screens = input.readUnsignedByte(); input.skipFully(3 + screens * 16)
+                    val screens = input.readUnsignedByte(); input.skipFully(3)
+                    for (i in 0 until screens) {
+                        val id = input.readInt(); input.skipFully(12)
+                        if (i == 0) screenId = id
+                    }
                     supportsResize = true
+                    lastResizeStatus = y
                     if (y == 0 && (w != width || h != height) && w > 0 && h > 0) resizeFramebuffer(w, h)
                     else if (y != 0) onResizeRejected(y)
                     continue
