@@ -32,6 +32,8 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
     /** Status of the last ExtendedDesktopSize notification (0 = OK, 1 prohibited, 2 out of resources, 3 invalid layout). */
     @Volatile var lastResizeStatus = -1; private set
     private var screenId = 0
+    /** ExtendedDesktopSize notifications received (diagnostics). */
+    val resizeLog = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     var width = 0; private set
     var height = 0; private set
@@ -170,9 +172,14 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
         it.writeByte(6); it.write(ByteArray(3)); it.writeInt(b.size); it.write(b)
     }
 
-    private inline fun send(block: (DataOutputStream) -> Unit) {
+    // Not inline: ART's verifier rejects inlined lambdas inside synchronized+try blocks.
+    private fun send(block: (DataOutputStream) -> Unit) {
         if (!open) return
-        try { synchronized(output) { block(output); output.flush() } } catch (e: Exception) { close(e.message ?: "Connection lost") }
+        val ok = try {
+            synchronized(output) { block(output); output.flush() }
+            true
+        } catch (e: Exception) { false }
+        if (!ok) close("Connection lost")
     }
 
     /** Message loop; blocks until the connection ends. Requests a full frame first. */
@@ -214,6 +221,7 @@ class RfbClient(private val host: String, private val port: Int = 5900) {
                     }
                     supportsResize = true
                     lastResizeStatus = y
+                    resizeLog += "reason=$x status=$y ${w}x$h"
                     if (y == 0 && (w != width || h != height) && w > 0 && h > 0) resizeFramebuffer(w, h)
                     else if (y != 0) onResizeRejected(y)
                     continue

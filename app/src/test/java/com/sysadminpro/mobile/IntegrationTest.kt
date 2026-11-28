@@ -349,7 +349,7 @@ class IntegrationTest {
         // Remote resolution change (ExtendedDesktopSize), supported by TigerVNC.
         waitFor(5000, "ExtendedDesktopSize announced") { v.supportsResize }
         v.setDesktopSize(800, 600)
-        waitFor(10000, "remote resolution 800x600 (status ${v.lastResizeStatus}, now ${v.width}x${v.height})") { v.width == 800 && v.height == 600 }
+        waitFor(10000, "remote resolution 800x600 (events ${v.resizeLog}, now ${v.width}x${v.height})") { v.width == 800 && v.height == 600 }
         Thread.sleep(500)
         assertTrue(v.isOpen())
         v.close()
