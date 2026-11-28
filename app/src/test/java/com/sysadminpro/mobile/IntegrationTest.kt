@@ -298,10 +298,11 @@ class IntegrationTest {
         val closedPort = ServerSocket(0, 5, lo).let { val p = it.localPort; it.close(); p }
         assertEquals(PortState.CLOSED, PortProbe.tcp("127.0.0.1", lo, closedPort, 2000).state)
 
-        val udp = DatagramSocket(0, lo)
+        val udp = DatagramSocket(InetSocketAddress(lo, 0))
         Thread { val b = ByteArray(1500); while (true) { val p = DatagramPacket(b, b.size); try { udp.receive(p) } catch (_: Exception) { break }; udp.send(DatagramPacket("pong".toByteArray(), 4, p.socketAddress)) } }
             .apply { isDaemon = true; start() }
-        assertEquals(PortState.OPEN, PortProbe.udp("127.0.0.1", lo, udp.localPort, 1000).state)
+        val udpOpen = PortProbe.udp("127.0.0.1", lo, udp.localPort, 1000)
+        assertEquals("UDP open: ${udpOpen.detail}", PortState.OPEN, udpOpen.state)
         val udpClosed = DatagramSocket(0, lo).let { val p = it.localPort; it.close(); p }
         assertEquals(PortState.CLOSED, PortProbe.udp("127.0.0.1", lo, udpClosed, 1000).state)
         assertEquals(listOf(20, 21, 22, 80), PortProbe.parsePorts("20-22, 80"))

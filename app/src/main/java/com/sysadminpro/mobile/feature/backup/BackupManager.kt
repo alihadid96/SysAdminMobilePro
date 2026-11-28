@@ -115,6 +115,7 @@ class BackupManager @Inject constructor(
             }
             putText("ssh_profiles.json", json.encodeToString(exported(ConnType.SSH)))
             putText("rdp_profiles.json", json.encodeToString(exported(ConnType.RDP)))
+            putText("other_profiles.json", json.encodeToString(ConnType.EXTRA.flatMap { exported(it) }))
             val s = settings.value
             putText("preferences.json", json.encodeToString(s.copy(logoPath = "")))
             ids.forEach { fid ->
@@ -176,19 +177,20 @@ class BackupManager @Inject constructor(
         require(meta.schemaVersion <= 1) { "Backup was created by a newer app version" }
         val ssh = entries["ssh_profiles.json"]?.let { json.decodeFromString<List<ExportedProfile>>(String(it)) }.orEmpty()
         val rdp = entries["rdp_profiles.json"]?.let { json.decodeFromString<List<ExportedProfile>>(String(it)) }.orEmpty()
+        val other = entries["other_profiles.json"]?.let { json.decodeFromString<List<ExportedProfile>>(String(it)) }.orEmpty()
         val warnings = mutableListOf<String>()
         val folderIds = meta.folders.map { it.id }.toSet()
-        (ssh + rdp).forEach { p ->
+        (ssh + rdp + other).forEach { p ->
             val c = p.profile
             if (c.host.isBlank()) warnings += "${c.name}: empty host"
             if (c.port !in 1..65535) warnings += "${c.name}: invalid port ${c.port}"
             if (c.folderId !in folderIds) warnings += "${c.name}: references unknown folder"
-            if (c.type != ConnType.SSH && c.type != ConnType.RDP) warnings += "${c.name}: unknown type ${c.type}"
+            if (c.type !in ConnType.ALL) warnings += "${c.name}: unknown type ${c.type}"
         }
         val existing = db.connections().all()
-        val dups = (ssh + rdp).map { it.profile }.filter { c -> existing.any { it.type == c.type && it.host.equals(c.host, true) && it.port == c.port && it.username == c.username } }
+        val dups = (ssh + rdp + other).map { it.profile }.filter { c -> existing.any { it.type == c.type && it.host.equals(c.host, true) && it.port == c.port && it.username == c.username } }
             .map { "${it.name} (${it.username}@${it.host}:${it.port})" }
-        ImportPreview(meta, ssh.size, rdp.size, dups, entries.keys.count { it.startsWith("reports/") && !it.endsWith("index.json") },
+        ImportPreview(meta, ssh.size + other.count { it.profile.type in ConnType.SHELL }, rdp.size + other.count { it.profile.type == ConnType.VNC }, dups, entries.keys.count { it.startsWith("reports/") && !it.endsWith("index.json") },
             entries.keys.count { it.startsWith("terminal_logs/") }, warnings, entries)
     }
 
@@ -220,7 +222,7 @@ class BackupManager @Inject constructor(
         val existing = db.connections().all()
         var added = 0; var skipped = 0
         val reenter = mutableListOf<String>()
-        listOf("ssh_profiles.json", "rdp_profiles.json").forEach { name ->
+        listOf("ssh_profiles.json", "rdp_profiles.json", "other_profiles.json").forEach { name ->
             val list = e[name]?.let { json.decodeFromString<List<ExportedProfile>>(String(it)) }.orEmpty()
             list.forEach { ep ->
                 val c = ep.profile

@@ -14,7 +14,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         ReportEntity::class, NoteEntity::class, TerminalLogEntity::class, CommandHistoryEntity::class,
         ActivityEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -33,12 +33,20 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun activity(): ActivityDao
 
     companion object {
+        /** v2: per-connection extras (Mosh/VNC/Telnet settings, SSH tunnel rules). Additive — existing data is kept. */
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE connections ADD COLUMN extraJson TEXT NOT NULL DEFAULT '{}'")
+            }
+        }
+
         /** Opens the SQLCipher-encrypted database. The passphrase is random and wrapped by an Android Keystore key. */
         fun create(context: Context, crypto: KeystoreCrypto): AppDatabase {
             System.loadLibrary("sqlcipher")
             val passphrase = crypto.databasePassphrase()
             return Room.databaseBuilder(context, AppDatabase::class.java, "sysadmin_pro.db")
                 .openHelperFactory(SupportOpenHelperFactory(passphrase))
+                .addMigrations(MIGRATION_1_2)
                 .build()
         }
     }

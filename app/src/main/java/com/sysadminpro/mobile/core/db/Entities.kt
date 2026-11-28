@@ -5,7 +5,18 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import kotlinx.serialization.Serializable
 
-object ConnType { const val SSH = "SSH"; const val RDP = "RDP" }
+object ConnType {
+    const val SSH = "SSH"; const val RDP = "RDP"; const val MOSH = "MOSH"; const val TELNET = "TELNET"; const val VNC = "VNC"
+    val ALL = listOf(SSH, MOSH, TELNET, RDP, VNC)
+    /** Profile types stored in other_profiles.json in backups (added after v1). */
+    val EXTRA = listOf(MOSH, TELNET, VNC)
+    /** Types that open in the terminal. */
+    val SHELL = listOf(SSH, MOSH, TELNET)
+    /** Remote desktop types. */
+    val DESKTOP = listOf(RDP, VNC)
+    fun defaultPort(t: String) = when (t) { RDP -> 3389; TELNET -> 23; VNC -> 5900; else -> 22 }
+    fun label(t: String) = when (t) { MOSH -> "Mosh"; TELNET -> "Telnet"; else -> t }
+}
 object AuthType { const val PASSWORD = "PASSWORD"; const val KEY = "KEY"; const val NONE = "NONE" }
 object Severity {
     const val CRITICAL = "CRITICAL"; const val HIGH = "HIGH"; const val MEDIUM = "MEDIUM"
@@ -80,6 +91,8 @@ data class ConnectionEntity(
     val gatewayPort: Int = 4822,
     val gatewayTls: Boolean = false,
     val isDemo: Boolean = false,
+    /** JSON-encoded [com.sysadminpro.mobile.core.db.ConnExtras]: Mosh/VNC/Telnet options and SSH tunnel rules. */
+    val extraJson: String = "{}",
 )
 
 @Entity(tableName = "credentials")
@@ -247,4 +260,42 @@ object ActivityType {
     const val VAULT = "VAULT"
     val ALL = listOf(SSH_CONNECT, SSH_DISCONNECT, RDP_CONNECT, RDP_DISCONNECT, CONNECTION_FAILURE, PING, TRACEROUTE,
         MTR, DNS, NETWORK_TOOL, SECURITY, REPORT_EXPORT, FOLDER_CHANGE, BACKUP, RESTORE, VAULT)
+}
+
+/** Connection-specific settings that do not warrant their own columns. Stored in [ConnectionEntity.extraJson]. */
+@Serializable
+data class ConnExtras(
+    val moshCommand: String = "",
+    val moshPorts: String = "",
+    val telnetTermType: String = "XTERM-256COLOR",
+    val vncScale: String = "fit", // fit | fill | 1:1
+    val vncViewOnly: Boolean = false,
+    val vncShared: Boolean = true,
+    val autoReconnect: Boolean = false,
+    val tunnels: List<TunnelRule> = emptyList(),
+) {
+    companion object {
+        private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = false }
+        fun of(c: ConnectionEntity): ConnExtras = try { json.decodeFromString(serializer(), c.extraJson.ifBlank { "{}" }) } catch (_: Exception) { ConnExtras() }
+        fun encode(e: ConnExtras): String = json.encodeToString(serializer(), e)
+    }
+}
+
+@Serializable
+data class TunnelRule(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val type: String = LOCAL, // LOCAL | REMOTE | DYNAMIC
+    val name: String = "",
+    val bindHost: String = "127.0.0.1",
+    val bindPort: Int = 0,
+    val destHost: String = "127.0.0.1",
+    val destPort: Int = 0,
+    val autoStart: Boolean = false,
+) {
+    fun describe(): String = when (type) {
+        LOCAL -> "L $bindHost:$bindPort → $destHost:$destPort (via server)"
+        REMOTE -> "R server $bindHost:$bindPort → $destHost:$destPort (this device)"
+        else -> "D SOCKS5 $bindHost:$bindPort"
+    }
+    companion object { const val LOCAL = "LOCAL"; const val REMOTE = "REMOTE"; const val DYNAMIC = "DYNAMIC" }
 }

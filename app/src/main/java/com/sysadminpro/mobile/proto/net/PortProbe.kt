@@ -148,7 +148,7 @@ object PortProbe {
         137 -> byteArrayOf(0x13, 0x37, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x20, 0x43, 0x4b) + ByteArray(30) { 0x41 } + byteArrayOf(0, 0, 0x21, 0, 1)
         1900 -> "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n".toByteArray()
         69 -> byteArrayOf(0, 1) + "probe.txt".toByteArray() + byteArrayOf(0) + "octet".toByteArray() + byteArrayOf(0)
-        else -> ByteArray(0)
+        else -> "\r\n".toByteArray()
     }
 
     private fun dnsQuery(): ByteArray {
