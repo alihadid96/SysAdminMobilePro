@@ -231,7 +231,10 @@ class FileManagerViewModel @Inject constructor(
 
     fun localUp() { if (localStack.value.isNotEmpty()) { localStack.value = localStack.value.dropLast(1); refreshLocal() } }
     fun toggleLocal(e: LocalEntry) { localSelection.value = localSelection.value.let { if (e.uri in it) it - e.uri else it + e.uri } }
-    fun localPath(): String = (listOf(DocumentFile.fromTreeUri(ctx, localRoot.value ?: return "")?.name ?: "") + localStack.value.map { it.name ?: "" }).joinToString("/")
+    fun localPath(): String {
+        val root = localRoot.value ?: return ""
+        return (listOf(DocumentFile.fromTreeUri(ctx, root)?.name ?: "") + localStack.value.map { it.name ?: "" }).joinToString("/")
+    }
 
     private fun toast(m: String) = Toast.makeText(ctx, m, Toast.LENGTH_SHORT).show()
 
@@ -292,7 +295,7 @@ fun FileManagerScreen(connId: Long, vm: FileManagerViewModel = hiltViewModel()) 
                 0 -> {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { vm.up() }) { Icon(Icons.Filled.ArrowUpward, "Parent folder") }
-                        Text(path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.StartEllipsis,
+                        Text(path, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f).combinedClickable(onClick = { goDlg = true }))
                         IconButton(onClick = { mkdirDlg = true }) { Icon(Icons.Filled.CreateNewFolder, "New folder") }
                     }
@@ -437,7 +440,7 @@ private fun TransferRow(item: TransferItem, mgr: TransferManager) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("${if (r.upload) "↑ Upload" else "↓ Download"} · ${r.name}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                Text(r.remotePath, maxLines = 1, overflow = TextOverflow.StartEllipsis, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace,
+                Text(r.remotePath, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             when (r.status) {

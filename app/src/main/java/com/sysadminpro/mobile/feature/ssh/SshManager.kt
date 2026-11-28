@@ -167,6 +167,9 @@ class SshManager @Inject constructor(
 
     fun get(id: String) = _sessions.value.firstOrNull { it.id == id }
 
+    /** Hook for features that start with an SSH session (auto-start tunnels). Receives the profile and one-time password. */
+    var onSshConnected: (ConnectionEntity, String?) -> Unit = { _, _ -> }
+
     private fun hostKeyVerifier(): HostKeyVerifier = object : HostKeyVerifier {
         override fun verify(hostname: String, port: Int, key: PublicKey): Boolean = runBlocking {
             val type = KeyType.fromKey(key).toString()
@@ -387,6 +390,7 @@ class SshManager @Inject constructor(
             s.resizer = { cols, rows -> scope.launch { try { shell.changeWindowDimensions(cols, rows, 0, 0) } catch (_: Exception) {} } }
             s.closer = { try { client.disconnect() } catch (_: Exception) {} }
             onConnected(s, "SSH session opened to ${c.username}@${c.host}:${c.port}")
+            try { onSshConnected(c, s.oneTimePassword) } catch (_: Exception) {}
             s.readJob = scope.launch {
                 val input = shell.inputStream
                 val buf = ByteArray(16384)

@@ -24,6 +24,7 @@ class LauncherViewModel @Inject constructor(
     private val ssh: SshManager,
     private val rdp: RdpManager,
     private val vnc: VncManager,
+    @Suppress("unused") private val tunnels: com.sysadminpro.mobile.feature.tunnels.TunnelManager, // created early so auto-start tunnels hook into SSH
     private val vault: VaultRepository,
 ) : ViewModel() {
     val passwordFor = MutableStateFlow<ConnectionEntity?>(null)

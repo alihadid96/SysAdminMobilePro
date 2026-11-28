@@ -348,6 +348,10 @@ class IntegrationTest {
         val px = v.pixels[(v.height / 2) * v.width + v.width / 2]
         assertEquals("centre pixel colour", 0xFF336699.toInt(), px)
         v.pointer(1, 10, 10); v.pointer(0, 10, 10); v.key(true, 0x61); v.key(false, 0x61)
+        // Remote resolution change (ExtendedDesktopSize), supported by TigerVNC.
+        waitFor(5000, "ExtendedDesktopSize announced") { v.supportsResize }
+        v.setDesktopSize(800, 600)
+        waitFor(10000, "remote resolution 800x600") { v.width == 800 && v.height == 600 }
         Thread.sleep(500)
         assertTrue(v.isOpen())
         v.close()

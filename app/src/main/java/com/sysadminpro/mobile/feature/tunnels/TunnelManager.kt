@@ -77,7 +77,13 @@ class TunnelManager @Inject constructor(
     private val _groups = MutableStateFlow<Map<Long, TunnelGroup>>(emptyMap())
     val groups: StateFlow<Map<Long, TunnelGroup>> = _groups.asStateFlow()
 
-    init { SessionService.providers.add { _groups.value.values.sumOf { it.running.size } } }
+    init {
+        SessionService.providers.add { _groups.value.values.sumOf { it.running.size } }
+        ssh.onSshConnected = { c, pw ->
+            val auto = ConnExtras.of(c).tunnels.filter { it.autoStart }
+            if (auto.isNotEmpty()) start(c, auto, pw)
+        }
+    }
 
     fun activeCount() = _groups.value.values.sumOf { it.running.size }
 
