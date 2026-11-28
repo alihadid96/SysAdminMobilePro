@@ -334,13 +334,11 @@ class IntegrationTest {
     @Test fun vncPasswordAuthAndFramebuffer() {
         val port = System.getenv("TEST_VNC_PORT")?.toIntOrNull()
         assumeTrue(port != null)
-        val bad = RfbClient("127.0.0.1", port!!)
-        try { bad.connect("wrongpw"); fail("bad password accepted") } catch (e: RfbAuthException) { /* expected */ }
+        val v = RfbClient("127.0.0.1", port!!)
 
-        val v = RfbClient("127.0.0.1", port)
         var frames = 0
         v.onFrameComplete = { frames++ }
-        v.connect(System.getenv("TEST_VNC_PASS"))
+        try { v.connect(System.getenv("TEST_VNC_PASS")) } catch (e: java.net.ConnectException) { fail("connect 127.0.0.1:$port: ${e.message}") }
         assertTrue(v.width > 0 && v.height > 0)
         Thread { v.run() }.apply { isDaemon = true; start() }
         waitFor(15000, "first VNC frame") { frames > 0 }
@@ -355,6 +353,8 @@ class IntegrationTest {
         Thread.sleep(500)
         assertTrue(v.isOpen())
         v.close()
+        // Wrong password must be rejected (checked last: TigerVNC blacklists hosts after failures).
+        try { RfbClient("127.0.0.1", port).connect("wrongpw"); fail("bad password accepted") } catch (e: RfbAuthException) { /* expected */ }
     }
 
     // ------------------------------------------------------------------ Mosh

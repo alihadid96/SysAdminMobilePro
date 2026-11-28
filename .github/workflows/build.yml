@@ -59,6 +59,7 @@ jobs:
           TEST_VNC_PASS: vncpass
         run: |
           set -o pipefail
+          echo "::warning::VNCPROBE port=$TEST_VNC_PORT $(python3 -c "import socket;s=socket.create_connection(('127.0.0.1',int('${TEST_VNC_PORT:-5908}')),3);print(s.recv(12))" 2>&1 | tail -1)"
           gradle --no-daemon testReleaseUnitTest 2>&1 | tee test.log
 
       - name: Test report
