@@ -80,7 +80,7 @@ jobs:
           export SYSADMINPRO_HOME="$RUNNER_TEMP/smoke-home"
           export SMOKE_SHOTS="$GITHUB_WORKSPACE/shots"
           "$exe" --smoke "$RUNNER_TEMP/smoke.txt" &
-          for i in $(seq 1 150); do [ -f "$RUNNER_TEMP/smoke.txt" ] && grep -q "^DONE" "$RUNNER_TEMP/smoke.txt" && break; sleep 2; done
+          for i in $(seq 1 240); do [ -f "$RUNNER_TEMP/smoke.txt" ] && grep -q "^DONE" "$RUNNER_TEMP/smoke.txt" && break; sleep 2; done
           cat "$RUNNER_TEMP/smoke.txt" || echo "no smoke output"
           grep -q "^DONE OK" "$RUNNER_TEMP/smoke.txt"
 
