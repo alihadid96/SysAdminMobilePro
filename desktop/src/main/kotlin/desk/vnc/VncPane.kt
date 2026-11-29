@@ -31,6 +31,7 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import desk.term.kb
 import java.awt.event.KeyEvent as AwtKey
 
 /** Converts the RFB framebuffer (ARGB ints) to an image. */
@@ -120,7 +121,7 @@ fun VncPane(s: VncSession, scale: String, viewOnly: Boolean, modifier: Modifier 
 }
 
 private fun sendKey(ev: KeyEvent, s: VncSession, pressed: HashMap<Int, Int>): Boolean {
-    val ne = ev.nativeKeyEvent as? AwtKey ?: return false
+    val ne = ev.kb()
     val c = s.client ?: return true
     when (ne.id) {
         AwtKey.KEY_PRESSED -> {
@@ -137,7 +138,7 @@ private fun sendKey(ev: KeyEvent, s: VncSession, pressed: HashMap<Int, Int>): Bo
 }
 
 /** AWT key → X11 keysym. */
-fun keysym(e: AwtKey): Int? {
+fun keysym(e: desk.term.Kb): Int? {
     val special = when (e.keyCode) {
         AwtKey.VK_BACK_SPACE -> 0xFF08; AwtKey.VK_TAB -> 0xFF09; AwtKey.VK_ENTER -> 0xFF0D; AwtKey.VK_ESCAPE -> 0xFF1B
         AwtKey.VK_INSERT -> 0xFF63; AwtKey.VK_DELETE -> 0xFFFF; AwtKey.VK_HOME -> 0xFF50; AwtKey.VK_END -> 0xFF57
@@ -156,7 +157,7 @@ fun keysym(e: AwtKey): Int? {
     if (special != null) return special
     val code = e.keyCode
     // With Ctrl held the AWT char is a control code: send the base key instead.
-    if (e.isControlDown && !e.isAltGraphDown) {
+    if ((e.isControlDown && !e.isAltGraphDown) || !e.printable) {
         if (code in AwtKey.VK_A..AwtKey.VK_Z) return ('a'.code + (code - AwtKey.VK_A)) + if (e.isShiftDown) -32 else 0
         if (code in AwtKey.VK_0..AwtKey.VK_9) return '0'.code + (code - AwtKey.VK_0)
     }

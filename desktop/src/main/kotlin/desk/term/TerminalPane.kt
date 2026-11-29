@@ -65,6 +65,7 @@ fun TerminalPane(
     var sel by remember(emu) { mutableStateOf<Sel?>(null) }
     var focused by remember { mutableStateOf(false) }
     var line by remember(emu) { mutableStateOf(StringBuilder()) }
+    val sentOnPress = remember(emu) { BooleanArray(1) }
     var viewSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
 
     fun send(s: String) {
@@ -109,7 +110,7 @@ fun TerminalPane(
                 .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }
                 .focusable()
-                .onPreviewKeyEvent { ev -> handleKey(ev, emu, ::send, ::paste, ::selectedText, { sel = null }, { o -> offset = o(offset).coerceIn(0, maxScroll(emu)) }, fontSize, onFontSize) }
+                .onPreviewKeyEvent { ev -> handleKey(ev, emu, ::send, ::paste, ::selectedText, { sel = null }, { o -> offset = o(offset).coerceIn(0, maxScroll(emu)) }, fontSize, onFontSize, sentOnPress) }
                 .pointerInput(emu, cw, ch) {
                     awaitPointerEventScope {
                         var dragging = false
@@ -262,11 +263,18 @@ private fun resolve(p: TermPalette, color: Int, isFg: Boolean, bold: Boolean): I
 
 private fun handleKey(
     ev: KeyEvent, emu: TerminalEmulator, send: (String) -> Unit, paste: (String) -> Unit, selected: () -> String?,
-    clearSel: () -> Unit, scroll: ((Int) -> Int) -> Unit, fontSize: Int, onFontSize: (Int) -> Unit,
+    clearSel: () -> Unit, scroll: ((Int) -> Int) -> Unit, fontSize: Int, onFontSize: (Int) -> Unit, sentOnPress: BooleanArray,
 ): Boolean {
-    val ne = ev.nativeKeyEvent as? AwtKey ?: return false
-    // Swallow KEY_TYPED / KEY_RELEASED: input is produced from KEY_PRESSED only (keeps Tab inside the terminal too).
-    if (ne.id != AwtKey.KEY_PRESSED) return true
+    val ne = ev.kb()
+    if (ne.id == AwtKey.KEY_RELEASED) return true
+    if (ne.id != AwtKey.KEY_PRESSED) {
+        // Typed character: used when the key-down event carried no character (dead keys, IME, some layouts).
+        if (sentOnPress[0]) { sentOnPress[0] = false; return true }
+        val ctrlOnly = ne.isControlDown && !ne.isAltDown
+        if (ne.printable && !ctrlOnly) send(if (ne.isAltDown && !ne.isControlDown) "\u001b${ne.keyChar}" else ne.keyChar.toString())
+        return true
+    }
+    sentOnPress[0] = false
     val shift = ne.isShiftDown; val ctrl = ne.isControlDown; val alt = ne.isAltDown
     val altGr = ne.isAltGraphDown || (ctrl && alt)
     val code = ne.keyCode
@@ -329,7 +337,8 @@ private fun handleKey(
         return true
     }
     val k = ne.keyChar
-    if (k == AwtKey.CHAR_UNDEFINED || k.code < 0x20 || k.code == 0x7F) return false
+    if (!ne.printable) return false
     send(if (alt && !altGr) "\u001b$k" else k.toString())
+    sentOnPress[0] = true
     return true
 }

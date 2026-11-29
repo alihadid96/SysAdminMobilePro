@@ -181,6 +181,30 @@ private fun isLightSystemTheme(): Boolean = try {
     !out.contains("0x0")
 } catch (_: Exception) { true }
 
+
+/** Types text with real keystrokes (java.awt.Robot) into the focused window — exercises the keyboard path end to end. */
+private fun robotType(window: java.awt.Window, text: String) {
+    val r = java.awt.Robot(); r.autoDelay = 25
+    window.toFront()
+    val b = window.bounds
+    r.mouseMove(b.x + (b.width * 0.66).toInt(), b.y + (b.height * 0.55).toInt())
+    r.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK); r.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK)
+    r.delay(400)
+    fun key(code: Int, shift: Boolean = false) {
+        if (shift) r.keyPress(java.awt.event.KeyEvent.VK_SHIFT)
+        r.keyPress(code); r.keyRelease(code)
+        if (shift) r.keyRelease(java.awt.event.KeyEvent.VK_SHIFT)
+    }
+    for (c in text) when {
+        c in 'a'..'z' -> key(java.awt.event.KeyEvent.VK_A + (c - 'a'))
+        c in 'A'..'Z' -> key(java.awt.event.KeyEvent.VK_A + (c - 'A'), shift = true)
+        c in '0'..'9' -> key(java.awt.event.KeyEvent.VK_0 + (c - '0'))
+        c == ' ' -> key(java.awt.event.KeyEvent.VK_SPACE)
+        c == '_' -> key(java.awt.event.KeyEvent.VK_MINUS, shift = true)
+        c == '\r' -> key(java.awt.event.KeyEvent.VK_ENTER)
+    }
+}
+
 /** Screenshot of the app window for CI review (only when SMOKE_SHOTS is set). */
 private fun shot(window: java.awt.Window, name: String) {
     val dir = System.getenv("SMOKE_SHOTS") ?: return
@@ -274,8 +298,11 @@ private suspend fun runSmoke(out: File, window: java.awt.Window) {
                 s.write("powershell -NoProfile -Command \"Write-Host 'red' -ForegroundColor Red -NoNewline; Write-Host ' green' -ForegroundColor Green -NoNewline; Write-Host ' blue' -ForegroundColor Blue\"\r".toByteArray())
                 withTimeout(20_000) { while (!s.emulator.screenText().contains("_OK")) delay(300) }
                 delay(4000)
+                robotType(window, "echo TYPED_SSH_OK\r")
+                withTimeout(20_000) { while (s.emulator.screenText().lines().none { it.trim() == "TYPED_SSH_OK" }) delay(300) }
+                delay(800)
                 shot(window, "10_terminal")
-                "connected as $user, ${s.emulator.cols}x${s.emulator.rows}, prompt rendered"
+                "connected as $user, ${s.emulator.cols}x${s.emulator.rows}, typed with real keystrokes"
             }
             step("sftp") {
                 val sc = Graph.transfers.acquire(c)
@@ -328,6 +355,8 @@ private suspend fun runSmoke(out: File, window: java.awt.Window) {
         delay(4000)
         sh.write("echo LOCAL_$((6*7))_OK\r".toByteArray())
         withTimeout(20_000) { while (!sh.emulator.screenText().contains("LOCAL_42_OK")) delay(300) }
+        robotType(window, "echo TYPED_LOCAL_OK\r")
+        withTimeout(20_000) { while (sh.emulator.screenText().lines().none { it.trim() == "TYPED_LOCAL_OK" }) delay(300) }
         delay(1000); shot(window, "13_local_terminal")
         "PowerShell via ConPTY ${sh.emulator.cols}x${sh.emulator.rows}"
     }
