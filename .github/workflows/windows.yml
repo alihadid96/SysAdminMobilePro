@@ -30,7 +30,7 @@ jobs:
         run: |
           set -o pipefail
           gradle --no-daemon -p desktop compileKotlin compileTestKotlin 2>&1 | tee compile.log || {
-            grep -E '^e: ' compile.log | sed 's#file:///D:/a/SysAdminMobilePro/SysAdminMobilePro/##' | head -40 | paste -sd'~' | fold -w 3500 | sed 's/^/::error::/'
+            grep -vE '^w: |^\s*$' compile.log | grep -iE 'e: |error|exception|caused|\.kt' | sed 's#file:///D:/a/SysAdminMobilePro/SysAdminMobilePro/##' | head -60 | paste -sd'~' | fold -w 3500 | head -8 | sed 's/^/::error::/'
             exit 1; }
 
       - name: Windows tests (DPAPI, ICMP, database, PDF, UI)
