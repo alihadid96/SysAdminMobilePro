@@ -200,7 +200,14 @@ private suspend fun runSmoke(out: File, window: java.awt.Window) {
     fun log(s: String) = out.appendText(s + "\n")
     var ok = true
     suspend fun step(name: String, block: suspend () -> String) {
-        try { log("PASS $name: ${block()}") } catch (e: Throwable) { ok = false; log("FAIL $name: ${e.javaClass.simpleName}: ${e.message}") }
+        try { log("PASS $name: ${withTimeout(100_000) { block() }}") } catch (e: Throwable) {
+            ok = false; log("FAIL $name: ${e.javaClass.simpleName}: ${e.message}")
+            if (e is TimeoutCancellationException) {
+                val dump = Thread.getAllStackTraces().entries.filter { (t, st) -> st.any { it.className.startsWith("com.sysadminpro") || it.className.startsWith("desk") || it.className.startsWith("net.schmizz") } || t.name.contains("AWT-EventQueue") }
+                    .joinToString(" ## ") { (t, st) -> t.name + ": " + st.take(14).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" } }
+                log("FAIL threads: " + dump.take(3500))
+            }
+        }
     }
     // Non-interactive: approve vault unlocks and trust host keys.
     DeviceAuth.prompt = { _, _ -> true }
@@ -254,7 +261,9 @@ private suspend fun runSmoke(out: File, window: java.awt.Window) {
         val c = conn
         if (c != null) {
             step("ssh-terminal") {
+                log("..launching")
                 withContext(Dispatchers.Main) { desk.ui.Launcher.open(c) }
+                log("..launched ${desk.ui.Tabs.active.value}")
                 val s = Graph.ssh.get(desk.ui.Tabs.active.value.removePrefix("ssh:")) ?: error("session missing")
                 val st = withTimeout(40_000) { s.state.first { it !is com.sysadminpro.mobile.feature.ssh.SshState.Connecting } }
                 check(st == com.sysadminpro.mobile.feature.ssh.SshState.Connected) { "state $st" }
