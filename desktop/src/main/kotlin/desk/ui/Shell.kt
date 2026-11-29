@@ -353,7 +353,7 @@ private fun StatusBar() {
     val tunnels by Graph.tunnels.groups.collectAsState()
     val transfers by Graph.transfers.items.collectAsState()
     val online by Graph.network.online.collectAsState()
-    val connected = ssh.count { it.state.value == SshState.Connected } + vnc.count { it.state.value is VncState.Connected }
+    val connected = ssh.count { it.state.collectAsState().value == SshState.Connected } + vnc.count { it.state.collectAsState().value is VncState.Connected }
     Column {
         Box(Modifier.fillMaxWidth().height(1.dp).background(C.border))
         Row(Modifier.fillMaxWidth().background(C.toolbar).padding(horizontal = 10.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(18.dp),

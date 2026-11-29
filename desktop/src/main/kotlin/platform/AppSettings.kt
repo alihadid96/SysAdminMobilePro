@@ -14,7 +14,12 @@ class AppSettings(private val file: File = File(AppPaths.home, "settings.json"))
     val state: StateFlow<Settings> = _state.asStateFlow()
     val value: Settings get() = _state.value
 
-    private fun load(): Settings = try { if (file.exists()) json.decodeFromString(Settings.serializer(), file.readText()) else Settings() } catch (_: Exception) { Settings() }
+    private fun load(): Settings {
+        val s = try { if (file.exists()) json.decodeFromString(Settings.serializer(), file.readText()) else Settings(theme = "light") } catch (_: Exception) { Settings(theme = "light") }
+        // Windows UI v2 defaults to the light Windows look (one-time switch for installs made with the first version).
+        val marker = File(file.parentFile, ".ui2")
+        return if (!marker.exists()) { runCatching { marker.parentFile.mkdirs(); marker.writeText("1") }; s.copy(theme = "light") } else s
+    }
 
     @Synchronized
     fun update(block: (Settings) -> Settings) {
