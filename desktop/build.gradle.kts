@@ -23,7 +23,7 @@ val shared = listOf(
     "core/util/Format.kt", "core/util/ActivityLogger.kt",
     "feature/network/NetModels.kt", "feature/network/NetTools.kt", "feature/network/DnsClient.kt", "feature/network/SubnetCalc.kt",
     "feature/reports/ReportModel.kt", "feature/reports/ReportBuilder.kt", "feature/reports/Renderers.kt", "feature/reports/PdfReportRenderer.kt",
-    "feature/security/Checks.kt", "feature/security/SecurityEngine.kt",
+    "feature/security/Checks.kt", "feature/security/SecurityEngine.kt", // still used by reports/backup data
     "feature/ssh/SshManager.kt", "feature/tunnels/TunnelManager.kt", "feature/folders/FolderRepository.kt", "feature/backup/BackupManager.kt",
     "feature/terminal/TerminalEmulator.kt", "feature/terminal/TerminalTheme.kt",
     "proto/**",
@@ -59,6 +59,7 @@ dependencies {
     implementation("org.apache.pdfbox:pdfbox:3.0.3")
     implementation("net.sf.kxml:kxml2:2.3.0")
     implementation("org.slf4j:slf4j-nop:2.0.13")
+    implementation("org.jetbrains.pty4j:pty4j:0.13.4")
 
     testImplementation(kotlin("test"))
     testImplementation("junit:junit:4.13.2")

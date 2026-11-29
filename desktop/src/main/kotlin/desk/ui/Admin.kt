@@ -33,67 +33,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-// ------------------------------------------------------------------ Dashboard
-
-@Composable
-fun DashboardScreen() {
-    val scope = rememberCoroutineScope()
-    val conns by Graph.db.connections().observeAll().collectAsState(emptyList())
-    val folders by Graph.db.folders().observeAll().collectAsState(emptyList())
-    val findings by Graph.db.findings().observeAll().collectAsState(emptyList())
-    val activity by Graph.db.activity().observeRecent(12).collectAsState(emptyList())
-    val ssh by Graph.ssh.sessions.collectAsState()
-    val vnc by Graph.vnc.sessions.collectAsState()
-    val tunnels by Graph.tunnels.groups.collectAsState()
-    val online by Graph.network.online.collectAsState()
-    val open = findings.filter { it.status != FindingStatus.RESOLVED }
-    Page("Dashboard", "SysAdmin Pro for Windows · ${if (online) "online — ${Graph.network.describe()}" else "offline"}") {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat("Connections", "${conns.size}", "${conns.count { it.lastStatus == "ONLINE" }} online", Modifier.weight(1f))
-            Stat("Folders", "${folders.size}", "", Modifier.weight(1f))
-            Stat("Open sessions", "${ssh.size + vnc.size}", "${ssh.size} terminal · ${vnc.size} VNC", Modifier.weight(1f))
-            Stat("Active tunnels", "${tunnels.size}", "servers with tunnels", Modifier.weight(1f))
-            Stat("Open findings", "${open.size}", "${open.count { it.severity == Severity.CRITICAL || it.severity == Severity.HIGH }} critical/high", Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
-            Panel(Modifier.weight(1f).fillMaxHeight(), title = "Quick connect") {
-                val quick = conns.sortedWith(compareByDescending<ConnectionEntity> { it.favorite }.thenByDescending { it.lastConnectedAt ?: 0 }).take(12)
-                if (quick.isEmpty()) {
-                    Text("No connections yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(8.dp)); Button(onClick = { Nav.go(Screen.CONNECTIONS) }) { Text("Add your first server") }
-                }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(quick, key = { it.id }) { c ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Dot(statusColor(c.lastStatus)); Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text((if (c.favorite) "★ " else "") + c.name, fontWeight = FontWeight.Medium)
-                                Text("${ConnType.label(c.type)} · ${c.host}:${c.port}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            OutlinedButton(onClick = { scope.launch { Launcher.open(c) } }) { Text("Connect") }
-                        }
-                    }
-                }
-            }
-            Panel(Modifier.weight(1f).fillMaxHeight(), title = "Recent activity", trailing = { TextButton(onClick = { Nav.go(Screen.ACTIVITY) }) { Text("All") } }) {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(activity, key = { it.id }) { a -> ActivityRow(a) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Stat(label: String, value: String, sub: String, modifier: Modifier) {
-    Panel(modifier) {
-        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 @Composable
 private fun ActivityRow(a: ActivityEntity) {
     BoxWithConstraints {
@@ -153,7 +92,7 @@ fun ReportsScreen() {
     val conns by Graph.db.connections().observeAll().collectAsState(emptyList())
     val s = Graph.settings.value
     val kinds = listOf(ReportKind.COMBINED, ReportKind.FOLDER, ReportKind.INVENTORY, ReportKind.SSH, ReportKind.RDP, ReportKind.PING, ReportKind.TRACEROUTE,
-        ReportKind.MTR, ReportKind.PORTS, ReportKind.SECURITY, ReportKind.VULNS)
+        ReportKind.MTR, ReportKind.PORTS)
     var kind by remember { mutableStateOf(ReportKind.COMBINED) }
     var title by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf<FolderEntity?>(null) }
@@ -318,13 +257,9 @@ fun VaultScreen() {
     val unlocked by Graph.vault.unlocked.collectAsState()
     var editing by remember { mutableStateOf<CredentialEntity?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    Page("Credential vault", if (Graph.vault.hardwareBound()) "Secrets are encrypted with AES-256-GCM; the key is protected by Windows (DPAPI) for your account" else "Secrets are encrypted with AES-256-GCM",
+    Page("Saved passwords", "Passwords and keys are encrypted (AES-256-GCM) with a key protected by your Windows account",
         actions = {
-            if (unlocked) OutlinedButton(onClick = { Graph.vault.lock() }) { Text("Lock") }
-            else Button(onClick = { scope.launch { Graph.vault.unlock() } }) { Text("Unlock") }
-            Button(onClick = {
-                scope.launch { if (Graph.vault.isUnlocked() || Graph.vault.unlock()) editing = CredentialEntity(name = "", type = "PASSWORD") }
-            }) { Text("Add credential") }
+            Button(onClick = { editing = CredentialEntity(name = "", type = "PASSWORD", requireAuth = false) }) { Text("Add credential") }
         }) {
         ErrorText(error)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
@@ -343,13 +278,13 @@ fun VaultScreen() {
                             TextButton(onClick = {
                                 scope.launch {
                                     try {
-                                        if (!Graph.vault.isUnlocked() && !Graph.vault.unlock()) return@launch
+                                        if (!Graph.vault.isUnlocked()) Graph.vault.unlock()
                                         copyText(Graph.vault.reveal(c.id).secret); Toasts.show("Secret copied — clipboard clears in 30 s")
                                         kotlinx.coroutines.delay(30_000); if (clipboardText() != null) copyText("")
                                     } catch (e: Exception) { error = e.message }
                                 }
                             }) { Text("Copy") }
-                            TextButton(onClick = { scope.launch { if (Graph.vault.isUnlocked() || Graph.vault.unlock()) editing = c } }) { Text("Edit") }
+                            TextButton(onClick = { editing = c }) { Text("Edit") }
                             TextButton(onClick = {
                                 scope.launch {
                                     val used = Graph.db.connections().byCredential(c.id)
@@ -398,13 +333,12 @@ fun VaultScreen() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IntField(e.rotateDays, { e = e.copy(rotateDays = it) }, "Rotation reminder (days, 0 = off)", Modifier.weight(1f))
                 }
-                Toggle("Require Windows Hello / vault password to use", e.requireAuth, { e = e.copy(requireAuth = it) })
                 ErrorText(err)
             }
         }, confirmButton = {
             Button(enabled = e.name.isNotBlank() && (c.id != 0L || secret.isNotEmpty()), onClick = {
                 scope.launch {
-                    try { Graph.vault.save(e, secret.ifEmpty { null }, if (e.type == "PRIVATE_KEY") pass else null); editing = null }
+                    try { if (!Graph.vault.isUnlocked()) Graph.vault.unlock(); Graph.vault.save(e.copy(requireAuth = false), secret.ifEmpty { null }, if (e.type == "PRIVATE_KEY") pass else null); editing = null }
                     catch (ex: Exception) { err = ex.message ?: ex.javaClass.simpleName }
                 }
             }) { Text("Save") }
@@ -418,15 +352,13 @@ fun VaultScreen() {
 fun SettingsScreen() {
     val s by Graph.settings.state.collectAsState()
     fun up(b: (com.sysadminpro.mobile.core.prefs.Settings) -> com.sysadminpro.mobile.core.prefs.Settings) = Graph.settings.update(b)
-    var newPw by remember { mutableStateOf("") }
-    var pwMsg by remember { mutableStateOf<String?>(null) }
-    Page("Settings", "Version ${BuildConfig.VERSION_NAME} · data folder ${AppPaths.home.absolutePath}", actions = {
+    Page("Configuration", "Version ${BuildConfig.VERSION_NAME} · data folder ${AppPaths.home.absolutePath}", actions = {
         OutlinedButton(onClick = { Graph.files.reveal(File(AppPaths.home, "settings.json")) }) { Text("Open data folder") }
     }) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Panel(Modifier.fillMaxWidth(), title = "Appearance & terminal") {
-                    Choice(listOf("dark", "light", "system"), s.theme, { v -> up { it.copy(theme = v) } }) { it.replaceFirstChar { c -> c.uppercase() } }
+                    Choice(listOf("light", "dark", "system"), s.theme, { v -> up { it.copy(theme = v) } }) { when (it) { "system" -> "Windows setting"; else -> it.replaceFirstChar { c -> c.uppercase() } } }
                     Spacer(Modifier.height(8.dp))
                     Picker("Default terminal theme", TermThemes.all.map { it.name }, s.termTheme, { it }, { v -> up { it.copy(termTheme = v) } }, Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -434,22 +366,8 @@ fun SettingsScreen() {
                         IntField(s.scrollback, { v -> up { it.copy(scrollback = v.coerceIn(100, 100_000)) } }, "Scrollback lines", Modifier.weight(1f))
                     }
                 }
-                Panel(Modifier.fillMaxWidth(), title = "Security") {
-                    IntField(s.vaultAutoLockMin, { v -> up { it.copy(vaultAutoLockMin = v) } }, "Vault auto-lock (minutes, 0 = never)")
+                Panel(Modifier.fillMaxWidth(), title = "Sessions") {
                     IntField(s.sessionTimeoutMin, { v -> up { it.copy(sessionTimeoutMin = v) } }, "Disconnect idle sessions after (minutes, 0 = never)")
-                    Toggle("Lock the vault when the window is minimised", s.lockOnBackground, { v -> up { it.copy(lockOnBackground = v) } })
-                    Spacer(Modifier.height(8.dp))
-                    Text(if (AuthBroker.helloAvailable) "Windows Hello is available on this PC." else "Windows Hello is not set up — the vault password is used.", fontSize = 13.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Field(newPw, { newPw = it }, if (DeviceAuth.hasPassword()) "Change vault password" else "Set vault password", Modifier.weight(1f), password = true)
-                        val scope = rememberCoroutineScope()
-                        Button(enabled = newPw.length >= 8, onClick = {
-                            scope.launch {
-                                if (Graph.vault.isUnlocked() || Graph.vault.unlock()) { DeviceAuth.setPassword(newPw.toCharArray()); newPw = ""; pwMsg = "Vault password saved" }
-                            }
-                        }) { Text("Save") }
-                    }
-                    pwMsg?.let { Text(it, color = C.ok, fontSize = 12.sp) }
                 }
                 Panel(Modifier.fillMaxWidth(), title = "Connections") {
                     Toggle("Reconnect dropped sessions automatically", s.autoReconnect, { v -> up { it.copy(autoReconnect = v) } })

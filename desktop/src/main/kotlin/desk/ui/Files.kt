@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private data class RemoteEntry(val name: String, val path: String, val dir: Boolean, val size: Long, val mtime: Long, val perms: String)
+internal data class RemoteEntry(val name: String, val path: String, val dir: Boolean, val size: Long, val mtime: Long, val perms: String)
 
 @Composable
 fun FilesScreen() {
@@ -198,7 +198,7 @@ fun FilesScreen() {
     }
 }
 
-private fun deleteRemote(c: SftpConnection, path: String, dir: Boolean) {
+internal fun deleteRemote(c: SftpConnection, path: String, dir: Boolean) {
     if (!dir) { c.browser.rm(path); return }
     c.browser.ls(path).filter { it.name != "." && it.name != ".." }.forEach { deleteRemote(c, it.path, it.isDirectory) }
     c.browser.rmdir(path)

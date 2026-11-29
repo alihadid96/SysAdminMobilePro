@@ -1,18 +1,11 @@
 package desk
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.*
 import com.sun.jna.Library
 import com.sun.jna.Native
@@ -27,6 +20,8 @@ import com.sysadminpro.mobile.feature.reports.ReportRequest
 import com.sysadminpro.mobile.feature.network.NetTools
 import com.sysadminpro.mobile.feature.network.PingEvent
 import com.sysadminpro.mobile.feature.session.SessionService
+import desk.term.LocalShell
+import desk.term.LocalShells
 import desk.ui.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -47,7 +42,7 @@ private fun startKeepAwake() {
         while (true) {
             try {
                 val busy = SessionService.activeCount() > 0 || Graph.transfers.runningCount() > 0
-                if (busy && Graph.settings.value.keepScreenOn) k.SetThreadExecutionState(0x00000001) // ES_SYSTEM_REQUIRED: reset the idle timer
+                if (busy && Graph.settings.value.keepScreenOn) k.SetThreadExecutionState(0x00000001)
                 Thread.sleep(30_000)
             } catch (_: InterruptedException) { return@Thread } catch (_: Throwable) {}
         }
@@ -60,7 +55,9 @@ private fun installTray(onOpen: () -> Unit, onQuit: () -> Unit) {
         val img = ImageIO.read(Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png")) ?: return
         val menu = java.awt.PopupMenu()
         menu.add(java.awt.MenuItem("Open SysAdmin Pro").apply { addActionListener { onOpen() } })
-        menu.add(java.awt.MenuItem("Quit").apply { addActionListener { onQuit() } })
+        menu.add(java.awt.MenuItem("New local terminal").apply { addActionListener { onOpen(); javax.swing.SwingUtilities.invokeLater { Ui.openLocal() } } })
+        menu.addSeparator()
+        menu.add(java.awt.MenuItem("Exit").apply { addActionListener { onQuit() } })
         val icon = TrayIcon(img, "SysAdmin Pro", menu).apply { isImageAutoSize = true; addActionListener { onOpen() } }
         SystemTray.getSystemTray().add(icon)
         Alerts.tray = icon
@@ -71,15 +68,18 @@ fun main(args: Array<String>) {
     val smokeIdx = args.indexOf("--smoke")
     val smokeFile = if (smokeIdx >= 0) args.getOrNull(smokeIdx + 1)?.let { File(it) } else null
     if (smokeFile != null) {
-        System.setProperty("sysadminpro.smoke", "1")
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try { smokeFile.appendText("FAIL uncaught on ${t.name}: ${e.stackTraceToString().take(4000)}\n") } catch (_: Exception) {}
             exitProcess(2)
         }
     }
+    // Native Windows look for menus, file choosers and message boxes.
+    try { javax.swing.UIManager.setLookAndFeel(javax.swing.UIManager.getSystemLookAndFeelClassName()) } catch (_: Throwable) {}
     Graph.init()
-    AuthBroker.install()
-    CoroutineScope(Dispatchers.IO).launch { AuthBroker.helloAvailable = runCatching { DeviceAuth.helloAvailable() }.getOrDefault(false) }
+    // No vault prompts on Windows: saved passwords are encrypted with a key protected by the Windows account (DPAPI).
+    DeviceAuth.prompt = { _, _ -> true }
+    if (Graph.settings.value.vaultAutoLockMin != 0) Graph.settings.update { it.copy(vaultAutoLockMin = 0) }
+    runBlocking { Graph.vault.unlock() }
     startKeepAwake()
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { Graph.db.flush() } })
 
@@ -87,34 +87,87 @@ fun main(args: Array<String>) {
         val state = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition(Alignment.Center),
             placement = if (smokeFile != null) WindowPlacement.Maximized else WindowPlacement.Floating)
         var confirmExit by remember { mutableStateOf(false) }
-        fun quit() { runCatching { Graph.db.flush() }; exitApplication() }
+        fun quit() {
+            runCatching { LocalShells.list.value.forEach { LocalShells.close(it) } }
+            runCatching { Graph.db.flush() }
+            exitApplication()
+        }
+        val scope0 = rememberCoroutineScope()
         LaunchedEffect(Unit) { if (smokeFile == null) installTray(onOpen = { state.isMinimized = false }, onQuit = { quit() }) }
         Window(
-            onCloseRequest = { if (SessionService.activeCount() > 0 && smokeFile == null) confirmExit = true else quit() },
+            onCloseRequest = { if (SessionService.activeCount() + LocalShells.list.value.size > 0 && smokeFile == null) confirmExit = true else quit() },
             state = state, title = "SysAdmin Pro", icon = painterResource("icon.png"),
             onPreviewKeyEvent = { e ->
-                if (e.type == KeyEventType.KeyDown && e.isCtrlPressed && e.key == Key.Tab) {
-                    val ids = Graph.ssh.sessions.value.map { it.id } + Graph.vnc.sessions.value.map { it.id }
-                    if (ids.isNotEmpty()) {
-                        val i = ids.indexOf(Nav.activeSession.value)
-                        Nav.activeSession.value = ids[(i + if (e.isShiftPressed) ids.size - 1 else 1).mod(ids.size)]
-                        Nav.go(Screen.SESSIONS)
-                    }
-                    true
-                } else false
+                if (e.type != KeyEventType.KeyDown) false
+                else if (e.isCtrlPressed && e.key == Key.Tab) { Tabs.cycle(e.isShiftPressed); true }
+                else if (e.isCtrlPressed && e.isShiftPressed && e.key == Key.T) { Ui.openLocal(); true }
+                else if (e.isCtrlPressed && e.isShiftPressed && e.key == Key.N) { scope0.launch { Nav.editSession.value = newSession(ensureDefaultFolder()) }; true }
+                else if (e.isCtrlPressed && e.isShiftPressed && e.key == Key.W) { if (Tabs.active.value != Tabs.HOME) closeTab(Tabs.active.value); true }
+                else false
             },
         ) {
+            val scope = rememberCoroutineScope()
             LaunchedEffect(Unit) { Alerts.windowFocused = { window.isFocused } }
-            LaunchedEffect(state.isMinimized) { if (state.isMinimized && Graph.settings.value.lockOnBackground) Graph.vault.lock() }
             val settings by Graph.settings.state.collectAsState()
-            val dark = when (settings.theme) { "light" -> false; "system" -> !isLightSystemTheme(); else -> true }
+            val dark = when (settings.theme) { "dark" -> true; "system" -> !isLightSystemTheme(); else -> false }
+            val sidebar by Ui.sidebar.collectAsState()
+            MenuBar {
+                Menu("Terminal", mnemonic = 'T') {
+                    Item("New PowerShell terminal    Ctrl+Shift+T", onClick = { Ui.openLocal(LocalShell.Kind.POWERSHELL) })
+                    Item("New Command Prompt", onClick = { Ui.openLocal(LocalShell.Kind.CMD) })
+                    LocalShell.available().filter { it != LocalShell.Kind.POWERSHELL && it != LocalShell.Kind.CMD }.forEach { k ->
+                        Item("New ${k.label} terminal", onClick = { Ui.openLocal(k) })
+                    }
+                    Separator()
+                    Item("Close tab    Ctrl+Shift+W", onClick = { if (Tabs.active.value != Tabs.HOME) closeTab(Tabs.active.value) })
+                    Item("Next tab    Ctrl+Tab", onClick = { Tabs.cycle(false) })
+                    Separator()
+                    Item("Exit", onClick = { if (SessionService.activeCount() + LocalShells.list.value.size > 0) confirmExit = true else quit() })
+                }
+                Menu("Sessions", mnemonic = 'S') {
+                    Item("New session…    Ctrl+Shift+N", onClick = { scope.launch { Nav.editSession.value = newSession(ensureDefaultFolder()) } })
+                    Item("New folder…", onClick = { Nav.editFolder.value = FolderEntity(name = "") })
+                    Item("Show session manager", onClick = { Ui.sidebar.value = true; Ui.sideTab.value = 0 })
+                    Separator()
+                    Item("Import / export sessions…", onClick = { Nav.go(Screen.BACKUP) })
+                }
+                Menu("View", mnemonic = 'V') {
+                    CheckboxItem("Show sidebar", checked = sidebar, onCheckedChange = { Ui.sidebar.value = it })
+                    Item("Home tab", onClick = { Tabs.active.value = Tabs.HOME })
+                    Separator()
+                    RadioButtonItem("Light theme", selected = settings.theme == "light", onClick = { Graph.settings.update { it.copy(theme = "light") } })
+                    RadioButtonItem("Dark theme", selected = settings.theme == "dark", onClick = { Graph.settings.update { it.copy(theme = "dark") } })
+                    RadioButtonItem("Use Windows setting", selected = settings.theme == "system", onClick = { Graph.settings.update { it.copy(theme = "system") } })
+                    Separator()
+                    Item(if (state.placement == WindowPlacement.Fullscreen) "Exit full screen" else "Full screen", shortcut = KeyShortcut(Key.F11),
+                        onClick = { state.placement = if (state.placement == WindowPlacement.Fullscreen) WindowPlacement.Floating else WindowPlacement.Fullscreen })
+                }
+                Menu("Tools", mnemonic = 'o') {
+                    Item("Network tools", onClick = { Nav.go(Screen.NETWORK) })
+                    Item("SSH tunnels", onClick = { Nav.go(Screen.TUNNELS) })
+                    Item("SFTP browser", onClick = { Nav.go(Screen.FILES) })
+                    Separator()
+                    Item("Reports", onClick = { Nav.go(Screen.REPORTS) })
+                    Item("Activity log", onClick = { Nav.go(Screen.ACTIVITY) })
+                }
+                Menu("Settings", mnemonic = 'e') {
+                    Item("Configuration…", onClick = { Nav.go(Screen.SETTINGS) })
+                    Item("Saved passwords…", onClick = { Nav.go(Screen.VAULT) })
+                    Item("Backup & restore…", onClick = { Nav.go(Screen.BACKUP) })
+                    Separator()
+                    Item("Open data folder", onClick = { Graph.files.reveal(File(AppPaths.home, "settings.json")) })
+                }
+                Menu("Help", mnemonic = 'H') {
+                    Item("About SysAdmin Pro", onClick = { Nav.showAbout.value = true })
+                }
+            }
             AppTheme(dark) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Shell() }
+                MainShell()
                 GlobalDialogs()
-                if (confirmExit) AlertDialog(onDismissRequest = { confirmExit = false }, title = { Text("Close SysAdmin Pro?") },
-                    text = { Text("${SessionService.activeCount()} session(s) or tunnel(s) are still open and will be disconnected.") },
-                    confirmButton = { Button(onClick = { quit() }) { Text("Close") } },
-                    dismissButton = { TextButton(onClick = { confirmExit = false }) { Text("Cancel") } })
+                if (confirmExit) AlertDialog(onDismissRequest = { confirmExit = false }, windowTitle = "Exit", title = { androidx.compose.material3.Text("Exit SysAdmin Pro?") },
+                    text = { androidx.compose.material3.Text("${SessionService.activeCount() + LocalShells.list.value.size} session(s) are still open and will be closed.") },
+                    confirmButton = { Button(onClick = { quit() }) { androidx.compose.material3.Text("Exit") } },
+                    dismissButton = { OutlinedButton(onClick = { confirmExit = false }) { androidx.compose.material3.Text("Cancel") } })
             }
             if (smokeFile != null) LaunchedEffect(Unit) { runSmoke(smokeFile, window); quit() }
         }
@@ -124,76 +177,15 @@ fun main(args: Array<String>) {
 private fun isLightSystemTheme(): Boolean = try {
     val p = ProcessBuilder("reg", "query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "/v", "AppsUseLightTheme").start()
     val out = p.inputStream.bufferedReader().readText(); p.waitFor()
-    out.contains("0x1")
-} catch (_: Exception) { false }
-
-@Composable
-private fun Shell() {
-    val screen by Nav.screen.collectAsState()
-    val ssh by Graph.ssh.sessions.collectAsState()
-    val vnc by Graph.vnc.sessions.collectAsState()
-    val unlocked by Graph.vault.unlocked.collectAsState()
-    val toast by Toasts.message.collectAsState()
-    LaunchedEffect(toast) { if (toast != null) { delay(4000); Toasts.message.value = null } }
-    Row(Modifier.fillMaxSize()) {
-        Column(Modifier.width(220.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(vertical = 12.dp)) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource("icon.png"), null, Modifier.size(30.dp))
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text("SysAdmin Pro", fontWeight = FontWeight.Bold)
-                    Text("for Windows", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Screen.entries.forEach { s ->
-                val badge = when (s) { Screen.SESSIONS -> (ssh.size + vnc.size).takeIf { it > 0 }?.toString(); else -> null }
-                NavigationDrawerItem(
-                    label = { Text(s.label, fontSize = 14.sp) }, selected = s == screen, onClick = { Nav.go(s) },
-                    icon = { Icon(s.icon, null) }, badge = badge?.let { { Text(it) } },
-                    modifier = Modifier.padding(horizontal = 8.dp).height(42.dp),
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Dot(if (unlocked) C.warn else C.ok, 8); Spacer(Modifier.width(8.dp))
-                Text(if (unlocked) "Vault unlocked" else "Vault locked", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            when (screen) {
-                Screen.DASHBOARD -> DashboardScreen()
-                Screen.CONNECTIONS -> ConnectionsScreen()
-                Screen.SESSIONS -> SessionsScreen()
-                Screen.FILES -> FilesScreen()
-                Screen.TUNNELS -> TunnelsScreen()
-                Screen.NETWORK -> NetworkScreen()
-                Screen.SECURITY -> SecurityScreen()
-                Screen.REPORTS -> ReportsScreen()
-                Screen.BACKUP -> BackupScreen()
-                Screen.VAULT -> VaultScreen()
-                Screen.ACTIVITY -> ActivityScreen()
-                Screen.SETTINGS -> SettingsScreen()
-            }
-            toast?.let { t ->
-                Surface(Modifier.align(Alignment.BottomCenter).padding(20.dp), shape = MaterialTheme.shapes.medium, color = Color(0xFF1E293B), shadowElevation = 6.dp) {
-                    Text(t, Modifier.padding(horizontal = 18.dp, vertical = 12.dp), color = Color.White)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Image(p: androidx.compose.ui.graphics.painter.Painter, desc: String?, modifier: Modifier) =
-    androidx.compose.foundation.Image(p, desc, modifier)
+    !out.contains("0x0")
+} catch (_: Exception) { true }
 
 /** Screenshot of the app window for CI review (only when SMOKE_SHOTS is set). */
 private fun shot(window: java.awt.Window, name: String) {
     val dir = System.getenv("SMOKE_SHOTS") ?: return
     try {
         window.toFront()
-        val img = java.awt.Robot().createScreenCapture(window.bounds)
+        val img = java.awt.Robot().createScreenCapture(java.awt.Rectangle(java.awt.Toolkit.getDefaultToolkit().screenSize))
         ImageIO.write(img, "png", File(dir, "$name.png").apply { parentFile.mkdirs() })
     } catch (_: Throwable) {}
 }
@@ -263,7 +255,7 @@ private suspend fun runSmoke(out: File, window: java.awt.Window) {
         if (c != null) {
             step("ssh-terminal") {
                 withContext(Dispatchers.Main) { desk.ui.Launcher.open(c) }
-                val s = Graph.ssh.get(Nav.activeSession.value ?: error("no session")) ?: error("session missing")
+                val s = Graph.ssh.get(desk.ui.Tabs.active.value.removePrefix("ssh:")) ?: error("session missing")
                 val st = withTimeout(40_000) { s.state.first { it !is com.sysadminpro.mobile.feature.ssh.SshState.Connecting } }
                 check(st == com.sysadminpro.mobile.feature.ssh.SshState.Connected) { "state $st" }
                 delay(2500)
@@ -321,6 +313,28 @@ private suspend fun runSmoke(out: File, window: java.awt.Window) {
         }
     } else log("SKIP ssh: no local OpenSSH server")
 
+    step("local-terminal") {
+        val sh = withContext(Dispatchers.Main) { desk.term.LocalShells.open(desk.term.LocalShell.Kind.POWERSHELL).also { Tabs.show("local:${it.id}") } }
+        delay(4000)
+        sh.write("echo LOCAL_$((6*7))_OK\r".toByteArray())
+        withTimeout(20_000) { while (!sh.emulator.screenText().contains("LOCAL_42_OK")) delay(300) }
+        delay(1000); shot(window, "13_local_terminal")
+        "PowerShell via ConPTY ${sh.emulator.cols}x${sh.emulator.rows}"
+    }
+    step("home") { withContext(Dispatchers.Main) { Tabs.active.value = Tabs.HOME }; delay(1500); shot(window, "00_home"); "rendered" }
+    step("session-editor") {
+        val fid = desk.ui.ensureDefaultFolder()
+        withContext(Dispatchers.Main) { Nav.editSession.value = desk.ui.newSession(fid) }
+        delay(2500); shot(window, "14_session_editor")
+        withContext(Dispatchers.Main) { Nav.editSession.value = null }; delay(500); "opened"
+    }
+    step("sidebar-sftp") {
+        val k = Graph.ssh.sessions.value.firstOrNull()?.let { "ssh:${it.id}" }
+        withContext(Dispatchers.Main) { if (k != null) Tabs.active.value = k; Ui.sideTab.value = 1 }
+        delay(5000); shot(window, "15_sidebar_sftp")
+        withContext(Dispatchers.Main) { Ui.sideTab.value = 2 }; delay(1000); shot(window, "16_sidebar_tools")
+        withContext(Dispatchers.Main) { Ui.sideTab.value = 0 }; "shown"
+    }
     var n = 0
     for (s in Screen.entries) {
         step("screen-${s.name.lowercase()}") {
@@ -328,9 +342,10 @@ private suspend fun runSmoke(out: File, window: java.awt.Window) {
             n++; shot(window, "%02d_%s".format(n, s.name.lowercase())); "rendered"
         }
     }
-    withContext(Dispatchers.Main) { Nav.go(Screen.DASHBOARD) }
+    withContext(Dispatchers.Main) { Tabs.active.value = Tabs.HOME }
     delay(500)
     Graph.ssh.sessions.value.forEach { Graph.ssh.close(it) }
+    desk.term.LocalShells.list.value.forEach { desk.term.LocalShells.close(it) }
     bg.cancel()
     log(if (ok) "DONE OK" else "DONE WITH FAILURES")
 }

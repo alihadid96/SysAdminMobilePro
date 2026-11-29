@@ -54,7 +54,9 @@ private val tools = listOf("Ping", "Traceroute", "MTR", "DNS", "Port test", "HTT
 
 @Composable
 fun NetworkScreen() {
-    var tool by remember { mutableStateOf(tools[0]) }
+    var tool by remember { mutableStateOf(Nav.networkTool.value?.takeIf { it in tools } ?: tools[0]) }
+    val wanted by Nav.networkTool.collectAsState()
+    LaunchedEffect(wanted) { wanted?.takeIf { it in tools }?.let { tool = it }; Nav.networkTool.value = null }
     Page("Network tools", "Diagnostics run from this PC; results are saved for reports") {
         ScrollableTabRow(selectedTabIndex = tools.indexOf(tool), edgePadding = 0.dp, containerColor = MaterialTheme.colorScheme.background) {
             tools.forEach { t -> Tab(selected = t == tool, onClick = { tool = t }, text = { Text(t) }) }
