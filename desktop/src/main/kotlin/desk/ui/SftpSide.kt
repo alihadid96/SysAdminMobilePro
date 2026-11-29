@@ -14,7 +14,6 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.DragData
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -22,7 +21,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.onExternalDrag
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.awtTransferable
+import java.awt.datatransfer.DataFlavor
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sysadminpro.mobile.core.db.ConnType
@@ -106,6 +109,23 @@ fun SftpSide(activeConn: ConnectionEntity?) {
         Toasts.show("Uploading ${files.size} item(s) to $dir")
     }
 
+    val uploadRef = rememberUpdatedState<(List<File>) -> Unit> { files -> upload(files) }
+    val dropTarget = remember {
+        object : DragAndDropTarget {
+            override fun onEntered(event: DragAndDropEvent) { dragOver = true }
+            override fun onExited(event: DragAndDropEvent) { dragOver = false }
+            override fun onEnded(event: DragAndDropEvent) { dragOver = false }
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                dragOver = false
+                val t = event.awtTransferable
+                if (!t.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) return false
+                val files = (t.getTransferData(DataFlavor.javaFileListFlavor) as? List<*>)?.filterIsInstance<File>().orEmpty()
+                uploadRef.value(files)
+                return files.isNotEmpty()
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         if (activeConn == null || (activeConn.type != ConnType.SSH && activeConn.type != ConnType.MOSH)) {
             Box(Modifier.padding(6.dp)) {
@@ -142,14 +162,7 @@ fun SftpSide(activeConn: ConnectionEntity?) {
         ErrorText(error)
         Box(Modifier.weight(1f).fillMaxWidth().padding(4.dp)
             .border(1.dp, if (dragOver) C.primary else Color.Transparent)
-            .onExternalDrag(
-                onDragStart = { dragOver = true }, onDragExit = { dragOver = false },
-                onDrop = { v ->
-                    dragOver = false
-                    val d = v.dragData
-                    if (d is DragData.FilesList) upload(d.readFiles().mapNotNull { runCatching { File(URI(it)) }.getOrNull() })
-                },
-            )) {
+            .dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget)) {
             if (conn == null) Text("Open an SSH session or choose a server to browse its files.", color = C.muted, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
             LazyColumn(Modifier.fillMaxSize()) {
                 items(list, key = { it.path }) { e ->
