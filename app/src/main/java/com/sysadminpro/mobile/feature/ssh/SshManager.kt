@@ -507,7 +507,7 @@ class SshManager @Inject constructor(
         fun fingerprint(key: PublicKey): String {
             val blob = Buffer.PlainBuffer().putPublicKey(key).compactData
             val digest = MessageDigest.getInstance("SHA-256").digest(blob)
-            return "SHA256:" + android.util.Base64.encodeToString(digest, android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+            return "SHA256:" + java.util.Base64.getEncoder().withoutPadding().encodeToString(digest)
         }
 
         fun friendly(e: Throwable): String {
