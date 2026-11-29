@@ -6,7 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -103,17 +103,17 @@ private fun ShellSession(s: SshSession) {
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${s.connection.username.ifBlank { "" }}${if (s.connection.username.isNotBlank()) "@" else ""}${s.connection.host}:${s.connection.port}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${s.connection.username.ifBlank { "" }}${if (s.connection.username.isNotBlank()) "@" else ""}${s.connection.host}:${s.connection.port}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
             Text(when (val x = st) { SshState.Connected -> "Connected"; SshState.Connecting -> "Connecting…"; is SshState.Disconnected -> x.reason; is SshState.Failed -> if (x.message == "PASSWORD_REQUIRED") "Password required" else x.message },
                 fontSize = 13.sp, color = stateColor(st), maxLines = 1, modifier = Modifier.weight(1f))
             note?.let { Text(it, fontSize = 12.sp, color = C.warn, maxLines = 1) }
-            TextButton(onClick = { val t = s.emulator.screenText(); copyText(t); Toasts.show("Screen copied") }) { Text("Copy screen") }
-            TextButton(onClick = { clipboardText()?.let { t -> val clean = t.replace("\r\n", "\r").replace('\n', '\r'); s.write((if (s.emulator.bracketedPaste) "\u001b[200~$clean\u001b[201~" else clean).toByteArray()) }; focus.requestFocus() }) { Text("Paste") }
-            TextButton(onClick = { font = (font - 1).coerceAtLeast(8) }) { Text("A−") }
-            TextButton(onClick = { font = (font + 1).coerceAtMost(32) }) { Text("A+") }
-            Picker("Theme", com.sysadminpro.mobile.feature.terminal.TermThemes.all.map { it.name }, theme, { it }, { theme = it; focus.requestFocus() }, Modifier.width(190.dp))
-            if (st !is SshState.Connected && st !is SshState.Connecting) Button(onClick = { Graph.ssh.reconnect(s) }) { Text("Reconnect") }
-            else OutlinedButton(onClick = { Graph.ssh.disconnect(s, "Disconnected by user") }) { Text("Disconnect") }
+            IconButton(onClick = { val t = s.emulator.screenText(); copyText(t); Toasts.show("Screen copied") }) { Icon(Icons.Default.ContentCopy, "Copy screen") }
+            IconButton(onClick = { clipboardText()?.let { t -> val clean = t.replace("\r\n", "\r").replace('\n', '\r'); s.write((if (s.emulator.bracketedPaste) "\u001b[200~$clean\u001b[201~" else clean).toByteArray()) }; focus.requestFocus() }) { Icon(Icons.Default.ContentPaste, "Paste") }
+            IconButton(onClick = { font = (font - 1).coerceAtLeast(8) }) { Icon(Icons.Default.ZoomOut, "Smaller font") }
+            IconButton(onClick = { font = (font + 1).coerceAtMost(32) }) { Icon(Icons.Default.ZoomIn, "Larger font") }
+            Picker("Theme", com.sysadminpro.mobile.feature.terminal.TermThemes.all.map { it.name }, theme, { it }, { theme = it; focus.requestFocus() }, Modifier.width(170.dp))
+            if (st !is SshState.Connected && st !is SshState.Connecting) Button(onClick = { Graph.ssh.reconnect(s) }) { Text("Reconnect", maxLines = 1) }
+            else OutlinedButton(onClick = { Graph.ssh.disconnect(s, "Disconnected by user") }) { Text("Disconnect", maxLines = 1, softWrap = false) }
         }
         val failed = st as? SshState.Failed
         if (failed?.message == "PASSWORD_REQUIRED") {

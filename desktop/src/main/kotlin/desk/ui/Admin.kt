@@ -6,6 +6,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -93,11 +95,21 @@ private fun Stat(label: String, value: String, sub: String, modifier: Modifier) 
 
 @Composable
 private fun ActivityRow(a: ActivityEntity) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Dot(statusColor(a.status), 8)
-        Text(Fmt.dateTime(a.timestamp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(120.dp))
-        Text(a.type.lowercase().replace('_', ' '), fontSize = 12.sp, color = C.primary, modifier = Modifier.width(150.dp))
-        Text(a.message, fontSize = 13.sp, maxLines = 2, modifier = Modifier.weight(1f))
+    BoxWithConstraints {
+        if (maxWidth < 640.dp) {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.padding(top = 5.dp)) { Dot(statusColor(a.status), 8) }
+                Column {
+                    Text("${Fmt.dateTime(a.timestamp)} · ${a.type.lowercase().replace('_', ' ')}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(a.message, fontSize = 13.sp, maxLines = 2)
+                }
+            }
+        } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Dot(statusColor(a.status), 8)
+            Text(Fmt.dateTime(a.timestamp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(120.dp))
+            Text(a.type.lowercase().replace('_', ' '), fontSize = 12.sp, color = C.primary, modifier = Modifier.width(150.dp))
+            Text(a.message, fontSize = 13.sp, maxLines = 2, modifier = Modifier.weight(1f))
+        }
     }
 }
 
@@ -154,7 +166,7 @@ fun ReportsScreen() {
 
     Page("Reports", "PDF, Excel, CSV, JSON and HTML reports with your company branding") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
-            Panel(Modifier.width(460.dp).fillMaxHeight(), title = "New report") {
+            Panel(Modifier.weight(1f).fillMaxHeight(), title = "New report") {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Picker("Type", kinds, kind, { it }, { kind = it }, Modifier.fillMaxWidth())
                     Field(title, { title = it }, "Title", placeholder = kind)
@@ -183,7 +195,7 @@ fun ReportsScreen() {
                     }) { Text(if (busy) "Generating…" else "Generate") }
                 }
             }
-            Panel(Modifier.weight(1f).fillMaxHeight(), title = "Generated reports", trailing = {
+            Panel(Modifier.weight(1.2f).fillMaxHeight(), title = "Generated reports", trailing = {
                 TextButton(onClick = { Graph.files.reveal(Graph.files.reportsDir(null)) }) { Text("Open folder") }
             }) {
                 if (reports.isEmpty()) Empty("No reports yet.")
@@ -192,12 +204,14 @@ fun ReportsScreen() {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Badge(r.format, C.primary)
                             Column(Modifier.weight(1f)) {
-                                Text(r.title, fontWeight = FontWeight.Medium)
-                                Text("${r.kind} · ${Fmt.bytes(r.sizeBytes)} · ${Fmt.dateTime(r.createdAt)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(r.title, fontWeight = FontWeight.Medium, maxLines = 1)
+                                Text("${r.kind} · ${Fmt.bytes(r.sizeBytes)} · ${Fmt.dateTime(r.createdAt)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
-                            TextButton(onClick = { Graph.files.open(File(r.filePath)) }) { Text("Open") }
-                            TextButton(onClick = { Graph.files.reveal(File(r.filePath)) }) { Text("Show") }
-                            TextButton(onClick = { scope.launch { if (ConfirmBroker.ask("Delete report", "Delete ${r.title}?")) { File(r.filePath).delete(); Graph.db.reports().delete(r.id) } } }) { Text("Delete", color = C.bad) }
+                            IconButton(onClick = { Graph.files.open(File(r.filePath)) }) { Icon(Icons.Default.OpenInNew, "Open") }
+                            IconButton(onClick = { Graph.files.reveal(File(r.filePath)) }) { Icon(Icons.Default.FolderOpen, "Show in Explorer") }
+                            IconButton(onClick = { scope.launch { if (ConfirmBroker.ask("Delete report", "Delete ${r.title}?")) { File(r.filePath).delete(); Graph.db.reports().delete(r.id) } } }) {
+                                Icon(Icons.Default.Delete, "Delete", tint = C.bad)
+                            }
                         }
                     }
                 }
@@ -354,7 +368,7 @@ fun VaultScreen() {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("${h.host}:${h.port}", fontWeight = FontWeight.Medium)
-                                Text("${h.keyType} SHA256:${h.fingerprint}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${h.keyType}  ${h.fingerprint}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             TextButton(onClick = { scope.launch { Graph.db.knownHosts().delete(h) } }) { Text("Forget") }
                         }

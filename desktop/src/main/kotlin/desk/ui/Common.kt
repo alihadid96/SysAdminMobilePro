@@ -2,6 +2,8 @@ package desk.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -133,8 +135,8 @@ fun Dot(color: Color, size: Int = 9) = Box(Modifier.size(size.dp).clip(CircleSha
 
 @Composable
 fun Choice(options: List<String>, selected: String, onSelect: (String) -> Unit, labels: (String) -> String = { it }) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEach { o -> FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(labels(o)) }) }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { o -> FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(labels(o), maxLines = 1, softWrap = false) }) }
     }
 }
 

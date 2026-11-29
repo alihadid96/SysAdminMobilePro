@@ -79,11 +79,12 @@ fun FilesScreen() {
         busy = false
     }
 
-    LaunchedEffect(wanted, conns) {
+    LaunchedEffect(wanted, conns.size) {
         val id = wanted ?: return@LaunchedEffect
         val c = conns.firstOrNull { it.id == id } ?: return@LaunchedEffect
+        // connect in the screen scope: clearing the request below restarts this effect
+        scope.launch { connect(c) }
         Nav.filesConnection.value = null
-        connect(c)
     }
     DisposableEffect(Unit) { onDispose { sftp?.let { Graph.transfers.release(it.connection.id) } } }
 
@@ -97,8 +98,9 @@ fun FilesScreen() {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     IconButton(onClick = { localDir.parentFile?.let { localDir = it; localSel = emptySet() } }) { Icon(Icons.Default.ArrowUpward, "Up") }
                     Text(localDir.absolutePath, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                    Picker("Drive", File.listRoots().toList(), null, { it.absolutePath }, { localDir = it; localSel = emptySet() }, Modifier.width(110.dp))
+                    Picker("Drive", File.listRoots().toList(), null, { it.absolutePath }, { localDir = it; localSel = emptySet() }, Modifier.width(100.dp))
                     IconButton(onClick = { localTick++ }) { Icon(Icons.Default.Refresh, "Refresh") }
+                    IconButton(onClick = { Graph.files.reveal(localDir) }) { Icon(Icons.Default.OpenInNew, "Open in Explorer") }
                 }
                 val localFiles = remember(localDir, localTick) {
                     (localDir.listFiles()?.toList() ?: emptyList()).filter { !it.isHidden }
@@ -117,12 +119,11 @@ fun FilesScreen() {
                         val c = conn ?: return@Button
                         localSel.forEach { Graph.transfers.upload(c, File(it), remoteDir) }
                         localSel = emptySet(); Toasts.show("Upload queued")
-                    }) { Icon(Icons.Default.Upload, null); Spacer(Modifier.width(6.dp)); Text("Upload →") }
+                    }) { Icon(Icons.Default.Upload, null); Spacer(Modifier.width(6.dp)); Text("Upload", maxLines = 1) }
                     OutlinedButton(enabled = sftp != null, onClick = {
                         val c = conn ?: return@OutlinedButton
                         chooseFile("Choose files to upload", multiple = true).forEach { Graph.transfers.upload(c, it, remoteDir) }
-                    }) { Text("Upload files…") }
-                    OutlinedButton(onClick = { Graph.files.reveal(localDir) }) { Text("Open in Explorer") }
+                    }) { Text("Choose files…", maxLines = 1) }
                 }
             }
             // ---------------- Remote
@@ -153,7 +154,7 @@ fun FilesScreen() {
                                 if (e.dir) Graph.transfers.downloadDir(c, e.path, File(localDir, e.name)) else Graph.transfers.download(c, e.path, e.size, localDir)
                             }
                             remoteSel = emptySet(); Toasts.show("Download queued to ${localDir.name}")
-                        }) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(6.dp)); Text("← Download") }
+                        }) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(6.dp)); Text("Download", maxLines = 1) }
                         OutlinedButton(enabled = remoteSel.size == 1, onClick = { rename = remote.firstOrNull { it.path in remoteSel } }) { Text("Rename") }
                         OutlinedButton(enabled = remoteSel.isNotEmpty(), onClick = {
                             scope.launch {

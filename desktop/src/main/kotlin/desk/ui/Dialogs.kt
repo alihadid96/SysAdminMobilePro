@@ -67,9 +67,9 @@ fun GlobalDialogs() {
                 SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("${r.host}:${r.port} presented a ${r.keyType} key.")
-                        Text("SHA256:${r.fingerprint}", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        Text(r.fingerprint, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                         if (r.previousFingerprint != null) {
-                            Text("Previously trusted: SHA256:${r.previousFingerprint}", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = C.warn)
+                            Text("Previously trusted: ${r.previousFingerprint}", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = C.warn)
                             Text("This can mean the server was reinstalled — or that someone is intercepting the connection. Only accept if you know why it changed.", color = C.bad)
                         } else Text("Verify the fingerprint with the server administrator before trusting it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

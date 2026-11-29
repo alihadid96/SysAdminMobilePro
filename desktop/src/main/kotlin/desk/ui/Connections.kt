@@ -135,9 +135,10 @@ fun ConnectionsScreen() {
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(query, { query = it }, placeholder = { Text("Search name, host, user, tag…") }, singleLine = true,
-                        leadingIcon = { Icon(Icons.Default.Search, null) }, modifier = Modifier.width(340.dp))
+                OutlinedTextField(query, { query = it }, placeholder = { Text("Search name, host, user, tag…") }, singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, null) }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                Row {
                     Choice(listOf("ALL") + ConnType.ALL, typeFilter, { typeFilter = it }) { if (it == "ALL") "All" else ConnType.label(it) }
                 }
                 Spacer(Modifier.height(10.dp))
