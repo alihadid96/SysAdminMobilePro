@@ -392,15 +392,10 @@ fun SettingsScreen() {
                         if (s.logoPath.isNotBlank()) TextButton(onClick = { up { it.copy(logoPath = "") } }) { Text("Remove") }
                     }
                 }
-                Panel(Modifier.fillMaxWidth(), title = "Network tools & audits") {
+                Panel(Modifier.fillMaxWidth(), title = "Network tools") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         IntField(s.pingCount, { v -> up { it.copy(pingCount = v.coerceIn(1, 1000)) } }, "Ping count", Modifier.weight(1f))
                         Field(s.dnsServer, { v -> up { it.copy(dnsServer = v.trim()) } }, "DNS server (blank = system)", Modifier.weight(1f))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IntField(s.maxPortsPerAudit, { v -> up { it.copy(maxPortsPerAudit = v.coerceIn(1, 65535)) } }, "Max ports per audit", Modifier.weight(1f))
-                        IntField(s.auditConcurrency, { v -> up { it.copy(auditConcurrency = v.coerceIn(1, 64)) } }, "Audit concurrency", Modifier.weight(1f))
-                        IntField(s.auditCooldownSec, { v -> up { it.copy(auditCooldownSec = v.coerceIn(0, 3600)) } }, "Cooldown (s)", Modifier.weight(1f))
                     }
                     Toggle("Check connection status in the background", s.statusCheckEnabled, { v -> up { it.copy(statusCheckEnabled = v) } })
                 }
