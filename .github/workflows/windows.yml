@@ -108,7 +108,9 @@ jobs:
           print(f"::notice::WINDOWS TESTS passed={len(passed)} failed={len(failed)} skipped={len(skipped)} | PASSED: {', '.join(passed)}")
           for n,m in failed[:9]: print(f"::error::FAILED {n}: {m}")
           if os.path.exists(os.environ.get('RUNNER_TEMP','')+'/smoke.txt'):
-              print("::notice::SMOKE "+open(os.environ['RUNNER_TEMP']+'/smoke.txt').read().replace('\n',' | ')[:1500])
+              sm=open(os.environ['RUNNER_TEMP']+'/smoke.txt').read()
+              print("::notice::SMOKE "+sm.replace('\n',' | ')[-1800:])
+              for l in [x for x in sm.splitlines() if x.startswith('FAIL')][:5]: print("::error::SMOKE "+l[:1500].replace('\n',' '))
           PY
 
       - name: Publish CI screenshots
