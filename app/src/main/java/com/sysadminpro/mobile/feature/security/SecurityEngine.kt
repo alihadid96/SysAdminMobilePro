@@ -18,6 +18,7 @@ import com.sysadminpro.mobile.core.util.ActivityLogger
 import com.sysadminpro.mobile.core.util.Fmt
 import com.sysadminpro.mobile.feature.network.NetTools
 import com.sysadminpro.mobile.feature.network.PortResult
+import com.sysadminpro.mobile.feature.network.systemDns
 import com.sysadminpro.mobile.feature.ssh.SshManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers

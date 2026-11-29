@@ -121,7 +121,7 @@ td{padding:6px 8px;border-bottom:1px solid #e2e8f0;vertical-align:top}tr:nth-chi
 .kv td:first-child{font-weight:600;width:220px}.sign{display:flex;gap:40px;margin-top:30px}.sign div{flex:1;border-top:1px solid #94a3b8;padding-top:6px;margin-top:50px}
 </style></head><body><header>""")
         if (r.logoPath.isNotBlank()) {
-            try { sb.append("<img src=\"data:image/png;base64,").append(android.util.Base64.encodeToString(File(r.logoPath).readBytes(), android.util.Base64.NO_WRAP)).append("\" style=\"height:56px;float:right\">") } catch (_: Exception) {}
+            try { sb.append("<img src=\"data:image/png;base64,").append(java.util.Base64.getEncoder().encodeToString(File(r.logoPath).readBytes())).append("\" style=\"height:56px;float:right\">") } catch (_: Exception) {}
         }
         sb.append("<h1>${e(r.title)}</h1><p>${e(r.kind)} report · ${e(r.company)}</p><p>Generated ${Fmt.dateTime(r.generatedAt)} by ${e(r.author.ifBlank { "—" })} · Scope: ${e(r.scope)}</p></header><main>")
         r.severity?.let { s ->
