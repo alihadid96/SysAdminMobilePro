@@ -31,8 +31,7 @@ jobs:
           set -o pipefail
           gradle --no-daemon -p desktop compileKotlin compileTestKotlin 2>&1 | tee compile.log || {
             echo "::error::LINES $(wc -l < compile.log) E=$(grep -c 'e: ' compile.log)"
-            grep 'e: ' compile.log | head -30 | tr -d '\r' | paste -sd'~' | cut -c1-6000 | sed 's/^/::error::/'
-            grep -vE '^w: ' compile.log | tail -40 | tr -d '\r' | paste -sd'~' | cut -c1-4000 | sed 's/^/::error::TAIL /'
+            grep 'e: ' compile.log | head -8 | tr -d '\r' | sed -E 's#.*/desktop/src/main/kotlin/##; s#.*/app/src/main/java/##' | tr -c '[:alnum:][:space:]._:()<>,=-' '_' | cut -c1-400 | sed 's/^/::error::E /'
             exit 1; }
 
       - name: Windows tests (DPAPI, ICMP, database, PDF, UI)
