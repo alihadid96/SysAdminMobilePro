@@ -1,6 +1,7 @@
 package desk.ui
 
 import android.net.Uri
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -200,7 +201,7 @@ private fun RunTab() {
         Panel(Modifier.fillMaxWidth(), title = "Server configuration review (over SSH, read-only commands)") {
             Picker("Server", conns.filter { it.type == ConnType.SSH }, conn, { "${it.name} (${it.host})" }, { conn = it }, Modifier.width(420.dp))
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AssessmentTypes.REMOTE.forEach { t -> FilterChip(t in remoteTypes, { remoteTypes = if (t in remoteTypes) remoteTypes - t else remoteTypes + t }, label = { Text(t) }) }
             }
             Spacer(Modifier.height(8.dp))

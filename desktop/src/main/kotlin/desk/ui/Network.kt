@@ -1,5 +1,6 @@
 package desk.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -239,8 +240,8 @@ private fun DnsTool() {
         }
     }) { Field(server, { server = it }, "Server (default $defaultServer)", Modifier.width(240.dp)) }
     Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        all.forEach { t -> FilterChip(t in types, { types = if (t in types) types - t else types + t }, label = { Text(t) }) }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        all.forEach { t -> FilterChip(t in types, { types = if (t in types) types - t else types + t }, label = { Text(t, softWrap = false) }) }
     }
     Spacer(Modifier.height(10.dp))
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -289,7 +290,7 @@ private fun PortTool() {
         Field(spec, { spec = it }, "Ports (22,80,8000-8100)", Modifier.width(260.dp))
         FilterChip(udp, { udp = !udp }, label = { Text("UDP") })
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState())) {
         PortProbe.presets.forEach { (k, v) -> AssistChip(onClick = { spec = v.joinToString(","); udp = k.startsWith("UDP") }, label = { Text(k) }) }
     }
     ErrorText(error)

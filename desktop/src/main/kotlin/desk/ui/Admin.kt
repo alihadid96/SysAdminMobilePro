@@ -1,6 +1,7 @@
 package desk.ui
 
 import android.net.Uri
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -174,8 +175,8 @@ fun ReportsScreen() {
                     if (needsConn) Picker("Connection", conns.filter { if (kind == ReportKind.RDP) it.type == ConnType.RDP else it.type in ConnType.SHELL },
                         conn, { it.name }, { conn = it }, Modifier.fillMaxWidth())
                     Text("Formats", fontSize = 13.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ReportFormat.ALL.forEach { f -> FilterChip(f in formats, { formats = if (f in formats) formats - f else formats + f }, label = { Text(f) }) }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ReportFormat.ALL.forEach { f -> FilterChip(f in formats, { formats = if (f in formats) formats - f else formats + f }, label = { Text(f, softWrap = false) }) }
                     }
                     Field(summary, { summary = it }, "Executive summary (optional)", singleLine = false, minLines = 3)
                     Toggle("Include signature block", signature, { signature = it })

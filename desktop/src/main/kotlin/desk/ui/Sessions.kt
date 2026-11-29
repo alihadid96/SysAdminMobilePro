@@ -111,7 +111,7 @@ private fun ShellSession(s: SshSession) {
             IconButton(onClick = { clipboardText()?.let { t -> val clean = t.replace("\r\n", "\r").replace('\n', '\r'); s.write((if (s.emulator.bracketedPaste) "\u001b[200~$clean\u001b[201~" else clean).toByteArray()) }; focus.requestFocus() }) { Icon(Icons.Default.ContentPaste, "Paste") }
             IconButton(onClick = { font = (font - 1).coerceAtLeast(8) }) { Icon(Icons.Default.ZoomOut, "Smaller font") }
             IconButton(onClick = { font = (font + 1).coerceAtMost(32) }) { Icon(Icons.Default.ZoomIn, "Larger font") }
-            Picker("Theme", com.sysadminpro.mobile.feature.terminal.TermThemes.all.map { it.name }, theme, { it }, { theme = it; focus.requestFocus() }, Modifier.width(170.dp))
+            Picker("", com.sysadminpro.mobile.feature.terminal.TermThemes.all.map { it.name }, theme, { it }, { theme = it; focus.requestFocus() }, Modifier.width(170.dp))
             if (st !is SshState.Connected && st !is SshState.Connecting) Button(onClick = { Graph.ssh.reconnect(s) }) { Text("Reconnect", maxLines = 1) }
             else OutlinedButton(onClick = { Graph.ssh.disconnect(s, "Disconnected by user") }) { Text("Disconnect", maxLines = 1, softWrap = false) }
         }

@@ -155,7 +155,7 @@ fun FilesScreen() {
                             }
                             remoteSel = emptySet(); Toasts.show("Download queued to ${localDir.name}")
                         }) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(6.dp)); Text("Download", maxLines = 1) }
-                        OutlinedButton(enabled = remoteSel.size == 1, onClick = { rename = remote.firstOrNull { it.path in remoteSel } }) { Text("Rename") }
+                        OutlinedButton(enabled = remoteSel.size == 1, onClick = { rename = remote.firstOrNull { it.path in remoteSel } }) { Text("Rename", maxLines = 1, softWrap = false) }
                         OutlinedButton(enabled = remoteSel.isNotEmpty(), onClick = {
                             scope.launch {
                                 val sel = remote.filter { it.path in remoteSel }
@@ -165,7 +165,7 @@ fun FilesScreen() {
                                 } catch (ex: Exception) { error = ex.message }
                                 listRemote(remoteDir)
                             }
-                        }, colors = ButtonDefaults.outlinedButtonColors(contentColor = C.bad)) { Text("Delete") }
+                        }, colors = ButtonDefaults.outlinedButtonColors(contentColor = C.bad)) { Text("Delete", maxLines = 1, softWrap = false) }
                     }
                 }
             }
@@ -187,14 +187,14 @@ fun FilesScreen() {
     }
     rename?.let { e ->
         var v by remember(e) { mutableStateOf(e.name) }
-        AlertDialog(onDismissRequest = { rename = null }, title = { Text("Rename") }, text = { Field(v, { v = it }, "New name") },
+        AlertDialog(onDismissRequest = { rename = null }, title = { Text("Rename", maxLines = 1, softWrap = false) }, text = { Field(v, { v = it }, "New name") },
             confirmButton = { Button(enabled = v.isNotBlank() && v != e.name, onClick = {
                 rename = null
                 scope.launch {
                     try { withContext(Dispatchers.IO) { sftp?.browser?.rename(e.path, e.path.substringBeforeLast('/') + "/" + v.trim()) } } catch (ex: Exception) { error = ex.message }
                     listRemote(remoteDir)
                 }
-            }) { Text("Rename") } }, dismissButton = { TextButton(onClick = { rename = null }) { Text("Cancel") } })
+            }) { Text("Rename", maxLines = 1, softWrap = false) } }, dismissButton = { TextButton(onClick = { rename = null }) { Text("Cancel") } })
     }
 }
 

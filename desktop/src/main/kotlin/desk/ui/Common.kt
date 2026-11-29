@@ -171,7 +171,8 @@ fun <T> Picker(label: String, items: List<T>, selected: T?, text: (T) -> String,
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (selected == null) label else "$label: ${text(selected)}", maxLines = 1, modifier = Modifier.weight(1f))
+            Text(if (selected == null) label.ifEmpty { "Choose…" } else if (label.isEmpty()) text(selected) else "$label: ${text(selected)}",
+                maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text("▾")
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {
