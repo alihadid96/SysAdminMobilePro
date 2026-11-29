@@ -59,7 +59,8 @@ fun GlobalDialogs() {
     val auth by AuthBroker.request.collectAsState()
     auth?.let { UnlockDialog(it) }
     val hk by HostKeyPrompter.request.collectAsState()
-    hk?.let { r ->
+    // The self-test answers host-key prompts itself; skip the window there.
+    if (System.getProperty("sysadminpro.smoke") == null) hk?.let { r ->
         AlertDialog(
             onDismissRequest = {},
             title = { Text(if (r.previousFingerprint == null) "Unknown host key" else "HOST KEY CHANGED", color = if (r.previousFingerprint == null) MaterialTheme.colorScheme.onSurface else C.bad) },

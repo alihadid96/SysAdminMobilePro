@@ -68,6 +68,7 @@ fun main(args: Array<String>) {
     val smokeIdx = args.indexOf("--smoke")
     val smokeFile = if (smokeIdx >= 0) args.getOrNull(smokeIdx + 1)?.let { File(it) } else null
     if (smokeFile != null) {
+        System.setProperty("sysadminpro.smoke", "1")
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try { smokeFile.appendText("FAIL uncaught on ${t.name}: ${e.stackTraceToString().take(4000)}\n") } catch (_: Exception) {}
             exitProcess(2)
