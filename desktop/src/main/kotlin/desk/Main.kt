@@ -29,6 +29,7 @@ import com.sysadminpro.mobile.feature.network.PingEvent
 import com.sysadminpro.mobile.feature.session.SessionService
 import desk.ui.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import java.awt.SystemTray
 import java.awt.TrayIcon
@@ -83,7 +84,8 @@ fun main(args: Array<String>) {
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { Graph.db.flush() } })
 
     application {
-        val state = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition(Alignment.Center))
+        val state = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition(Alignment.Center),
+            placement = if (smokeFile != null) WindowPlacement.Maximized else WindowPlacement.Floating)
         var confirmExit by remember { mutableStateOf(false) }
         fun quit() { runCatching { Graph.db.flush() }; exitApplication() }
         LaunchedEffect(Unit) { if (smokeFile == null) installTray(onOpen = { state.isMinimized = false }, onQuit = { quit() }) }
@@ -114,7 +116,7 @@ fun main(args: Array<String>) {
                     confirmButton = { Button(onClick = { quit() }) { Text("Close") } },
                     dismissButton = { TextButton(onClick = { confirmExit = false }) { Text("Cancel") } })
             }
-            if (smokeFile != null) LaunchedEffect(Unit) { runSmoke(smokeFile); quit() }
+            if (smokeFile != null) LaunchedEffect(Unit) { runSmoke(smokeFile, window); quit() }
         }
     }
 }
@@ -186,26 +188,44 @@ private fun Shell() {
 private fun Image(p: androidx.compose.ui.graphics.painter.Painter, desc: String?, modifier: Modifier) =
     androidx.compose.foundation.Image(p, desc, modifier)
 
+/** Screenshot of the app window for CI review (only when SMOKE_SHOTS is set). */
+private fun shot(window: java.awt.Window, name: String) {
+    val dir = System.getenv("SMOKE_SHOTS") ?: return
+    try {
+        window.toFront()
+        val img = java.awt.Robot().createScreenCapture(window.bounds)
+        ImageIO.write(img, "png", File(dir, "$name.png").apply { parentFile.mkdirs() })
+    } catch (_: Throwable) {}
+}
+
 /**
  * Self-test used by CI on a real Windows runner: exercises DPAPI encryption, the database, Windows ICMP,
- * PDF report rendering and every screen, then writes "DONE OK".
+ * PDF report rendering, every screen and — when a local OpenSSH server is provided — a real SSH terminal,
+ * SFTP upload/download and an SSH tunnel. Writes "DONE OK" when everything passed.
  */
-private suspend fun runSmoke(out: File) {
+private suspend fun runSmoke(out: File, window: java.awt.Window) {
     out.writeText("SMOKE ${System.getProperty("os.name")} ${System.getProperty("java.version")}\n")
     fun log(s: String) = out.appendText(s + "\n")
     var ok = true
     suspend fun step(name: String, block: suspend () -> String) {
         try { log("PASS $name: ${block()}") } catch (e: Throwable) { ok = false; log("FAIL $name: ${e.javaClass.simpleName}: ${e.message}") }
     }
+    // Non-interactive: approve vault unlocks and trust host keys.
+    DeviceAuth.prompt = { _, _ -> true }
+    val bg = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    bg.launch { com.sysadminpro.mobile.feature.ssh.HostKeyPrompter.request.collect { it?.result?.complete(true) } }
+    delay(1500)
+
     step("dpapi") {
         val enc = Graph.crypto.encryptStorage("hello".toByteArray())
-        check(String(Graph.crypto.decryptStorage(enc)) == "hello"); "storage key round-trip"
+        check(String(Graph.crypto.decryptStorage(enc)) == "hello")
+        val sec = Graph.crypto.encryptSecret("s3cret"); check(Graph.crypto.decryptSecret(sec) == "s3cret"); "storage + vault keys round-trip"
     }
+    val fid = Graph.folders.save(FolderEntity(name = "Smoke test"))
     step("database") {
-        val fid = Graph.folders.save(FolderEntity(name = "Smoke ${System.currentTimeMillis()}"))
         val cid = Graph.folders.saveConnection(ConnectionEntity(folderId = fid, type = "SSH", name = "smoke", host = "127.0.0.1", port = 22))
         check(Graph.db.connections().get(cid)?.name == "smoke")
-        Graph.folders.delete(fid); "folder+connection insert/read/delete"
+        Graph.db.connections().delete(cid); "connection insert/read/delete"
     }
     step("icmp-v4") {
         val ev = withTimeout(15_000) { NetTools.ping("127.0.0.1", 2, 0.3, 2, false).toList() }
@@ -226,10 +246,91 @@ private suspend fun runSmoke(out: File) {
         files.forEach { check(it.length() > 500) { "${it.name} too small" } }
         files.joinToString { "${it.name} ${it.length()}B" }
     }
+
+    val keyPath = System.getenv("SMOKE_SSH_KEY")
+    val user = System.getenv("SMOKE_SSH_USER")
+    if (!keyPath.isNullOrBlank() && !user.isNullOrBlank() && File(keyPath).exists()) {
+        var conn: ConnectionEntity? = null
+        step("vault-save-key") {
+            check(Graph.vault.unlock())
+            val credId = Graph.vault.save(com.sysadminpro.mobile.core.db.CredentialEntity(name = "Smoke key", type = "PRIVATE_KEY", username = user, requireAuth = false),
+                File(keyPath).readText(), "")
+            val id = Graph.folders.saveConnection(ConnectionEntity(folderId = fid, type = "SSH", name = "Local OpenSSH", host = "127.0.0.1", port = 22,
+                username = user, authType = "KEY", credentialId = credId, os = "Windows", environment = "ci"))
+            conn = Graph.db.connections().get(id); "credential $credId, connection $id"
+        }
+        val c = conn
+        if (c != null) {
+            step("ssh-terminal") {
+                withContext(Dispatchers.Main) { desk.ui.Launcher.open(c) }
+                val s = Graph.ssh.get(Nav.activeSession.value ?: error("no session")) ?: error("session missing")
+                val st = withTimeout(40_000) { s.state.first { it !is com.sysadminpro.mobile.feature.ssh.SshState.Connecting } }
+                check(st == com.sysadminpro.mobile.feature.ssh.SshState.Connected) { "state $st" }
+                delay(2500)
+                s.write("echo SMOKE_%COMPUTERNAME%_OK\r".toByteArray())
+                delay(1500)
+                s.write("powershell -NoProfile -Command \"Write-Host 'red' -ForegroundColor Red -NoNewline; Write-Host ' green' -ForegroundColor Green -NoNewline; Write-Host ' blue' -ForegroundColor Blue\"\r".toByteArray())
+                withTimeout(20_000) { while (!s.emulator.screenText().contains("_OK")) delay(300) }
+                delay(4000)
+                shot(window, "10_terminal")
+                "connected as $user, ${s.emulator.cols}x${s.emulator.rows}, prompt rendered"
+            }
+            step("sftp") {
+                val sc = Graph.transfers.acquire(c)
+                try {
+                    val home = withContext(Dispatchers.IO) { sc.browser.canonicalize(".") }
+                    val tmp = File.createTempFile("smoke", ".bin").apply { writeBytes(ByteArray(3_000_000) { (it % 251).toByte() }) }
+                    Graph.transfers.upload(c, tmp, home)
+                    withTimeout(60_000) { while (Graph.transfers.items.value.none { it.state.value.name == tmp.name && it.state.value.status == desk.files.TransferRecord.DONE }) {
+                        Graph.transfers.items.value.firstOrNull { it.state.value.status == desk.files.TransferRecord.FAILED }?.let { error("upload failed: ${it.state.value.error}") }
+                        delay(300) } }
+                    val dl = java.nio.file.Files.createTempDirectory("smokedl").toFile()
+                    Graph.transfers.download(c, "${home.trimEnd('/')}/${tmp.name}", tmp.length(), dl)
+                    val got = File(dl, tmp.name)
+                    withTimeout(60_000) { while (Graph.transfers.items.value.none { it.state.value.localPath == got.absolutePath && it.state.value.status == desk.files.TransferRecord.DONE }) {
+                        Graph.transfers.items.value.firstOrNull { it.state.value.status == desk.files.TransferRecord.FAILED }?.let { error("download failed: ${it.state.value.error}") }
+                        delay(300) } }
+                    check(got.readBytes().contentEquals(tmp.readBytes())) { "content mismatch" }
+                    "3 MB round-trip via $home"
+                } finally { Graph.transfers.release(c.id) }
+            }
+            step("files-screen") {
+                withContext(Dispatchers.Main) { Nav.filesConnection.value = c.id; Nav.go(Screen.FILES) }
+                delay(5000); shot(window, "11_files"); "listed"
+            }
+            step("tunnel") {
+                val rule = com.sysadminpro.mobile.core.db.TunnelRule(type = "LOCAL", name = "SSH loopback", bindHost = "127.0.0.1", bindPort = 22022, destHost = "127.0.0.1", destPort = 22)
+                Graph.tunnels.saveRules(c, listOf(rule))
+                val fresh = Graph.db.connections().get(c.id)!!
+                var err: String? = null
+                Graph.tunnels.start(fresh, listOf(rule)) { err = it }
+                withTimeout(30_000) {
+                    while (Graph.tunnels.group(c.id)?.states?.value?.get(rule.id)?.status != com.sysadminpro.mobile.feature.tunnels.TunnelStatus.ACTIVE) {
+                        err?.let { error(it) }; delay(300)
+                    }
+                }
+                val banner = withContext(Dispatchers.IO) {
+                    java.net.Socket("127.0.0.1", 22022).use { sock -> sock.soTimeout = 10_000; sock.getInputStream().bufferedReader().readLine() }
+                }
+                check(banner.startsWith("SSH-")) { "banner $banner" }
+                withContext(Dispatchers.Main) { Nav.tunnelConnection.value = c.id; Nav.go(Screen.TUNNELS) }
+                delay(2500); shot(window, "12_tunnels")
+                Graph.tunnels.stopAll(c.id)
+                "forwarded 127.0.0.1:22022 → sshd ($banner)"
+            }
+        }
+    } else log("SKIP ssh: no local OpenSSH server")
+
+    var n = 0
     for (s in Screen.entries) {
-        step("screen-${s.name.lowercase()}") { withContext(Dispatchers.Main) { Nav.go(s) }; delay(900); "rendered" }
+        step("screen-${s.name.lowercase()}") {
+            withContext(Dispatchers.Main) { Nav.go(s) }; delay(1500)
+            n++; shot(window, "%02d_%s".format(n, s.name.lowercase())); "rendered"
+        }
     }
     withContext(Dispatchers.Main) { Nav.go(Screen.DASHBOARD) }
     delay(500)
+    Graph.ssh.sessions.value.forEach { Graph.ssh.close(it) }
+    bg.cancel()
     log(if (ok) "DONE OK" else "DONE WITH FAILURES")
 }

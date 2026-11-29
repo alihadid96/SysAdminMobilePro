@@ -48,14 +48,36 @@ jobs:
           (cd "desktop/build/compose/binaries/main/app" && 7z a -tzip "../../../../../../dist/SysAdminPro-1.1.0-Portable.zip" "SysAdmin Pro" > /dev/null)
           ls -la dist
 
+      - name: Create SSH key for end-to-end tests
+        continue-on-error: true
+        run: ssh-keygen -t ed25519 -N "" -C smoke -q -f "$RUNNER_TEMP/smoke_key"
+
+      - name: Start local OpenSSH server for end-to-end tests
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+            $cap = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*'
+            Add-WindowsCapability -Online -Name $cap.Name | Out-Null
+          }
+          $auth = "$env:ProgramData\ssh\administrators_authorized_keys"
+          New-Item -ItemType Directory -Force "$env:ProgramData\ssh" | Out-Null
+          Get-Content "$env:RUNNER_TEMP\smoke_key.pub" | Set-Content -Encoding ascii $auth
+          icacls $auth /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F" | Out-Null
+          Start-Service sshd
+          Get-Service sshd | Format-List Name,Status
+          "SMOKE_SSH_KEY=$env:RUNNER_TEMP\smoke_key" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "SMOKE_SSH_USER=$env:USERNAME" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
       - name: Smoke test the packaged app
         id: smoke
         continue-on-error: true
         run: |
           exe="desktop/build/compose/binaries/main/app/SysAdmin Pro/SysAdmin Pro.exe"
           export SYSADMINPRO_HOME="$RUNNER_TEMP/smoke-home"
+          export SMOKE_SHOTS="$GITHUB_WORKSPACE/shots"
           "$exe" --smoke "$RUNNER_TEMP/smoke.txt" &
-          for i in $(seq 1 90); do [ -f "$RUNNER_TEMP/smoke.txt" ] && grep -q "^DONE" "$RUNNER_TEMP/smoke.txt" && break; sleep 2; done
+          for i in $(seq 1 150); do [ -f "$RUNNER_TEMP/smoke.txt" ] && grep -q "^DONE" "$RUNNER_TEMP/smoke.txt" && break; sleep 2; done
           cat "$RUNNER_TEMP/smoke.txt" || echo "no smoke output"
           grep -q "^DONE OK" "$RUNNER_TEMP/smoke.txt"
 
@@ -81,6 +103,17 @@ jobs:
           if os.path.exists(os.environ.get('RUNNER_TEMP','')+'/smoke.txt'):
               print("::notice::SMOKE "+open(os.environ['RUNNER_TEMP']+'/smoke.txt').read().replace('\n',' | ')[:1500])
           PY
+
+      - name: Publish CI screenshots
+        if: always()
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ci-screenshots
+          name: CI screenshots (Windows app, latest build)
+          prerelease: true
+          body: Screenshots captured by the automated Windows smoke test. Not a release.
+          files: shots/*.png
 
       - name: Publish release
         if: steps.smoke.outcome == 'success'
