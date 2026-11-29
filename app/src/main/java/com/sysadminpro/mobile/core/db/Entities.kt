@@ -95,6 +95,7 @@ data class ConnectionEntity(
     val extraJson: String = "{}",
 )
 
+@Serializable
 @Entity(tableName = "credentials")
 data class CredentialEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -111,6 +112,7 @@ data class CredentialEntity(
     val lastUsedAt: Long? = null,
 )
 
+@Serializable
 @Entity(tableName = "known_hosts", primaryKeys = ["host", "port"])
 data class KnownHostEntity(
     val host: String,
@@ -215,6 +217,7 @@ data class NoteEntity(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
+@Serializable
 @Entity(tableName = "terminal_logs", indices = [Index("folderId")])
 data class TerminalLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -227,6 +230,7 @@ data class TerminalLogEntity(
     val sizeBytes: Long,
 )
 
+@Serializable
 @Entity(tableName = "command_history", indices = [Index("connectionId")])
 data class CommandHistoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

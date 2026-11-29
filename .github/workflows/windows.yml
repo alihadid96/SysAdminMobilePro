@@ -1,0 +1,95 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compile
+        run: |
+          set -o pipefail
+          gradle --no-daemon -p desktop compileKotlin compileTestKotlin 2>&1 | tee compile.log
+
+      - name: Windows tests (DPAPI, ICMP, database, PDF, UI)
+        id: tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          gradle --no-daemon -p desktop test 2>&1 | tee test.log
+
+      - name: Package MSI, EXE installer and portable ZIP
+        run: |
+          set -o pipefail
+          gradle --no-daemon -p desktop packageMsi packageExe createDistributable 2>&1 | tee package.log
+          mkdir -p dist
+          cp desktop/build/compose/binaries/main/msi/*.msi "dist/SysAdminPro-1.1.0-Setup.msi"
+          cp desktop/build/compose/binaries/main/exe/*.exe "dist/SysAdminPro-1.1.0-Setup.exe"
+          (cd "desktop/build/compose/binaries/main/app" && 7z a -tzip "../../../../../../dist/SysAdminPro-1.1.0-Portable.zip" "SysAdmin Pro" > /dev/null)
+          ls -la dist
+
+      - name: Smoke test the packaged app
+        id: smoke
+        continue-on-error: true
+        run: |
+          exe="desktop/build/compose/binaries/main/app/SysAdmin Pro/SysAdmin Pro.exe"
+          export SYSADMINPRO_HOME="$RUNNER_TEMP/smoke-home"
+          "$exe" --smoke "$RUNNER_TEMP/smoke.txt" &
+          for i in $(seq 1 90); do [ -f "$RUNNER_TEMP/smoke.txt" ] && grep -q "^DONE" "$RUNNER_TEMP/smoke.txt" && break; sleep 2; done
+          cat "$RUNNER_TEMP/smoke.txt" || echo "no smoke output"
+          grep -q "^DONE OK" "$RUNNER_TEMP/smoke.txt"
+
+      - name: Report
+        if: always()
+        run: |
+          python - <<'PY'
+          import glob, os, re, xml.etree.ElementTree as ET
+          for log in ['compile.log','package.log']:
+              if os.path.exists(log):
+                  errs=[l.strip() for l in open(log,encoding='utf-8',errors='replace') if re.match(r'^e: |.*error:|.*What went wrong|.*Execution failed',l)]
+                  for e in errs[:40]: print("::error::"+e.replace('file:///D:/a/SysAdminMobilePro/SysAdminMobilePro/','')[:900])
+          passed=[]; failed=[]; skipped=[]
+          for f in glob.glob('desktop/build/test-results/test/*.xml'):
+              for tc in ET.parse(f).getroot().iter('testcase'):
+                  n=tc.get('name'); fl=tc.find('failure')
+                  if fl is None: fl=tc.find('error')
+                  if tc.find('skipped') is not None: skipped.append(n)
+                  elif fl is not None: failed.append((n,(fl.get('message') or fl.text or '')[:700].replace('\n',' | ')))
+                  else: passed.append(n)
+          print(f"::notice::WINDOWS TESTS passed={len(passed)} failed={len(failed)} skipped={len(skipped)} | PASSED: {', '.join(passed)}")
+          for n,m in failed[:9]: print(f"::error::FAILED {n}: {m}")
+          if os.path.exists(os.environ.get('RUNNER_TEMP','')+'/smoke.txt'):
+              print("::notice::SMOKE "+open(os.environ['RUNNER_TEMP']+'/smoke.txt').read().replace('\n',' | ')[:1500])
+          PY
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-${{ github.run_number }}
+          name: SysAdmin Pro for Windows v1.1.0 (build ${{ github.run_number }})
+          body: |
+            SysAdmin Pro for Windows 10/11 (64-bit).
+            - **SysAdminPro-1.1.0-Setup.msi** — installer (per-user, no admin rights needed)
+            - **SysAdminPro-1.1.0-Setup.exe** — installer (EXE)
+            - **SysAdminPro-1.1.0-Portable.zip** — no install: unzip and run `SysAdmin Pro.exe`
+          files: dist/*
