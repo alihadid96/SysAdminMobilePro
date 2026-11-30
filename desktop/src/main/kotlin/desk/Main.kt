@@ -67,12 +67,21 @@ private fun installTray(onOpen: () -> Unit, onQuit: () -> Unit) {
 fun main(args: Array<String>) {
     val smokeIdx = args.indexOf("--smoke")
     val smokeFile = if (smokeIdx >= 0) args.getOrNull(smokeIdx + 1)?.let { File(it) } else null
+    val crashLog = File(com.sysadminpro.mobile.core.util.AppPaths.home, "crash.log").also { runCatching { it.parentFile.mkdirs() } }
     if (smokeFile != null) {
         System.setProperty("sysadminpro.smoke", "1")
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try { smokeFile.appendText("FAIL uncaught on ${t.name}: ${e.stackTraceToString().take(4000)}\n") } catch (_: Exception) {}
             exitProcess(2)
         }
+    } else {
+        // Catch exceptions on the AWT event thread and background threads so one bad event (a dialog, a context-menu
+        // click, a focus change) cannot kill the whole app. Log everything to %APPDATA%\SysAdminPro\crash.log.
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try { crashLog.appendText("[${java.time.Instant.now()}] ${t.name}: ${e.stackTraceToString().take(8000)}\n") } catch (_: Throwable) {}
+            try { desk.ui.Toasts.show("An error happened (${e.javaClass.simpleName}) — see ${'$'}crashLog") } catch (_: Throwable) {}
+        }
+        System.setProperty("sun.awt.exception.handler", "desk.SwingExceptionHandler")
     }
     // Native Windows look for menus, file choosers and message boxes.
     try { javax.swing.UIManager.setLookAndFeel(javax.swing.UIManager.getSystemLookAndFeelClassName()) } catch (_: Throwable) {}
@@ -366,6 +375,20 @@ private suspend fun runSmoke(out: File, window: java.awt.Window) {
         withContext(Dispatchers.Main) { Nav.editSession.value = desk.ui.newSession(fid) }
         delay(2500); shot(window, "14_session_editor")
         withContext(Dispatchers.Main) { Nav.editSession.value = null }; delay(500); "opened"
+    }
+    step("folder-create-and-edit") {
+        // Reproduces the crash: create a folder then open its editor to rename it.
+        val created = Graph.folders.save(com.sysadminpro.mobile.core.db.FolderEntity(name = "To rename"))
+        val f = Graph.db.folders().get(created)!!
+        withContext(Dispatchers.Main) { Nav.editFolder.value = f }
+        delay(2000); shot(window, "17_folder_editor")
+        val f2 = f.copy(name = "Renamed")
+        Graph.folders.save(f2)
+        withContext(Dispatchers.Main) { Nav.editFolder.value = null }; delay(500)
+        val reloaded = Graph.db.folders().get(created)!!
+        check(reloaded.name == "Renamed") { "rename did not stick: ${reloaded.name}" }
+        Graph.folders.delete(created)
+        "created id=$created, renamed, deleted"
     }
     step("sidebar-sftp") {
         val k = Graph.ssh.sessions.value.firstOrNull()?.let { "ssh:${it.id}" }

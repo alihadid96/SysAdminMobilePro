@@ -276,16 +276,18 @@ fun <T> WinCombo(shown: String, items: List<T>, text: (T) -> String, onPick: (T)
 fun AlertDialog(
     onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, modifier: Modifier = Modifier,
     dismissButton: (@Composable () -> Unit)? = null, title: (@Composable () -> Unit)? = null, text: (@Composable () -> Unit)? = null,
-    windowTitle: String = "SysAdmin Pro",
+    windowTitle: String = "SysAdmin Pro", width: Int = 440, height: Int = 320,
 ) {
+    // Explicit size; Compose Desktop's DialogWindow can crash on Windows when opened with Dp.Unspecified.
+    val icon = remember { runCatching { androidx.compose.ui.res.loadImageBitmap(Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png")!!) }.getOrNull() }
     DialogWindow(
-        onCloseRequest = onDismissRequest, title = windowTitle, resizable = false,
-        state = rememberDialogState(size = DpSize(Dp.Unspecified, Dp.Unspecified)),
-        icon = painterResource("icon.png"),
+        onCloseRequest = onDismissRequest, title = windowTitle, resizable = true,
+        state = rememberDialogState(size = DpSize(width.dp, height.dp)),
+        icon = icon?.let { androidx.compose.ui.graphics.painter.BitmapPainter(it) },
         onPreviewKeyEvent = { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { onDismissRequest(); true } else false },
     ) {
-        Column(Modifier.background(C.bg).widthIn(min = 360.dp)) {
-            Column(Modifier.background(C.panel).padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Column(Modifier.fillMaxSize().background(C.bg)) {
+            Column(Modifier.weight(1f).fillMaxWidth().background(C.panel).padding(horizontal = 20.dp, vertical = 16.dp)) {
                 if (title != null) {
                     ProvideTextStyle(TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = UiFont, color = C.text)) { title() }
                     Spacer(Modifier.height(10.dp))

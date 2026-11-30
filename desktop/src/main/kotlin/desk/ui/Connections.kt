@@ -122,10 +122,10 @@ fun SessionTree() {
                         val open = collapsed[f.id] != true
                         ContextMenuArea(items = {
                             listOf(
-                                ContextMenuItem("New session in this folder") { Nav.editSession.value = newSession(f.id) },
-                                ContextMenuItem("New subfolder") { Nav.editFolder.value = FolderEntity(name = "", parentId = f.id) },
+                                ContextMenuItem("New session in this folder") { laterOnUi { Nav.editSession.value = newSession(f.id) } },
+                                ContextMenuItem("New subfolder") { laterOnUi { Nav.editFolder.value = FolderEntity(name = "", parentId = f.id) } },
                                 ContextMenuItem("Connect all sessions") { scope.launch { conns.filter { it.folderId == f.id }.forEach { Launcher.open(it) } } },
-                                ContextMenuItem("Edit folder…") { Nav.editFolder.value = f },
+                                ContextMenuItem("Edit folder…") { laterOnUi { Nav.editFolder.value = f } },
                                 ContextMenuItem("Duplicate folder") { scope.launch { Graph.folders.duplicate(f.id) } },
                                 ContextMenuItem("Delete folder…") {
                                     scope.launch { if (ConfirmBroker.ask("Delete folder", "Delete '${f.name}', its subfolders and every session in it?")) Graph.folders.delete(f.id) }
@@ -165,7 +165,7 @@ private fun SessionRow(c: ConnectionEntity, depth: Int, selected: Boolean, folde
     ContextMenuArea(items = {
         buildList {
             add(ContextMenuItem("Execute session") { scope.launch { Launcher.open(c) } })
-            add(ContextMenuItem("Edit session…") { Nav.editSession.value = c })
+            add(ContextMenuItem("Edit session…") { laterOnUi { Nav.editSession.value = c } })
             if (c.type == ConnType.SSH) {
                 add(ContextMenuItem("Open SFTP browser") { Nav.filesConnection.value = c.id; Nav.go(Screen.FILES) })
                 add(ContextMenuItem("SSH tunnels…") { Nav.tunnelConnection.value = c.id; Nav.go(Screen.TUNNELS) })
@@ -192,24 +192,33 @@ private fun SessionRow(c: ConnectionEntity, depth: Int, selected: Boolean, folde
 @Composable
 fun FolderEditor(f: FolderEntity, folders: List<FolderEntity>, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(f.name) }
-    var desc by remember { mutableStateOf(f.description) }
-    var parent by remember { mutableStateOf(f.parentId) }
-    AlertDialog(onDismissRequest = onDone, windowTitle = if (f.id == 0L) "New folder" else "Folder properties", title = { Text(if (f.id == 0L) "New folder" else f.name) },
+    // Key state to the folder identity so editing a different folder re-initializes cleanly.
+    var name by remember(f.id) { mutableStateOf(f.name) }
+    var desc by remember(f.id) { mutableStateOf(f.description) }
+    var parent by remember(f.id) { mutableStateOf(f.parentId) }
+    var error by remember(f.id) { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDone,
+        windowTitle = if (f.id == 0L) "New folder" else "Folder properties",
+        title = { Text(if (f.id == 0L) "New folder" else "Edit folder") },
+        width = 440, height = 320,
         text = {
-            Column(Modifier.width(400.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field(name, { name = it }, "Folder name")
                 Field(desc, { desc = it }, "Description")
                 val choices = listOf<FolderEntity?>(null) + folders.filter { it.id != f.id }
                 Text("Parent folder", fontSize = 12.sp, color = C.muted)
                 Picker("", choices, choices.firstOrNull { it?.id == parent }, { it?.name ?: "(top level)" }, { parent = it?.id }, Modifier.fillMaxWidth())
+                ErrorText(error)
             }
         },
         confirmButton = {
             Button(enabled = name.isNotBlank(), onClick = {
                 scope.launch {
-                    Graph.folders.save(f.copy(name = name.trim(), description = desc, parentId = parent, updatedAt = System.currentTimeMillis()))
-                    onDone()
+                    try {
+                        Graph.folders.save(f.copy(name = name.trim(), description = desc, parentId = parent, updatedAt = System.currentTimeMillis()))
+                        onDone()
+                    } catch (e: Throwable) { error = e.message ?: e.javaClass.simpleName }
                 }
             }) { Text("OK") }
         },
@@ -374,4 +383,10 @@ fun SessionEditor(initial: ConnectionEntity, onDone: () -> Unit) {
             }
         }
     }
+}
+
+/** Runs [block] on the AWT event thread after the current event has finished — avoids the Compose
+ *  Desktop crash where opening a DialogWindow directly from a ContextMenu callback can abort the JVM. */
+internal fun laterOnUi(block: () -> Unit) {
+    javax.swing.SwingUtilities.invokeLater { try { block() } catch (_: Throwable) {} }
 }
