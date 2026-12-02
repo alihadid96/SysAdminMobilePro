@@ -339,7 +339,8 @@ private fun SnmpMacPane(target: () -> SnmpTarget, scope: kotlinx.coroutines.Coro
                     if (useQ && parts.size >= 7) { vlan = parts[0]; macParts = parts.drop(1).take(6) }
                     else { vlan = null; macParts = parts.take(6) }
                     if (macParts.size != 6) return@mapNotNull null
-                    val mac = macParts.joinToString(":") { "%02X".format(it.toIntOrNull() ?: return@mapNotNull null) }
+                    val macNums = macParts.map { it.toIntOrNull() ?: return@mapNotNull null }
+                    val mac = macNums.joinToString(":") { "%02X".format(it) }
                     val ifIdx = portMap[r.value] ?: r.value
                     Fdb(mac, vlan, r.value, ifNames[ifIdx], OuiDb.lookup(mac))
                 }.sortedWith(compareBy({ it.vlan ?: "" }, { it.portIdx.toIntOrNull() ?: 0 }, { it.mac }))

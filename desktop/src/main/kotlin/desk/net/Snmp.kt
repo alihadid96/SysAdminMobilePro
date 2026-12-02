@@ -155,7 +155,7 @@ object SnmpClient {
             val vb = resp.variableBindings.firstOrNull() ?: break
             val next = vb.oid
             if (!next.startsWith(base) || vb.isException) break
-            out += SnmpRow(next.toString(), vb.variable.syntaxString(), formatVar(vb.variable))
+            out += SnmpRow(next.toString(), org.snmp4j.smi.AbstractVariable.getSyntaxString(vb.variable.syntax), formatVar(vb.variable))
             cur = next
         }
         out

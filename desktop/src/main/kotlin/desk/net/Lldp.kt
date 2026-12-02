@@ -39,7 +39,7 @@ object Lldp {
                     // LLDP = ethertype 0x88CC, CDP = LLC/SNAP with SNAP type 0x2000, STP = 0x4242
                     h.setFilter("ether proto 0x88cc or (ether dst 01:00:0c:cc:cc:cc) or (ether dst 01:80:c2:00:00:0e)", BpfCompileMode.OPTIMIZE)
                     while (!stop.get()) {
-                        val pkt = try { h.nextPacketEx } catch (e: org.pcap4j.core.TimeoutException) { continue } catch (_: Throwable) { break }
+                        val pkt = try { h.nextPacketEx } catch (e: java.util.concurrent.TimeoutException) { continue } catch (_: Throwable) { break }
                         val raw = pkt.rawData
                         val n = parseFrame(iface.name, raw) ?: continue
                         neighbors.update { list ->
