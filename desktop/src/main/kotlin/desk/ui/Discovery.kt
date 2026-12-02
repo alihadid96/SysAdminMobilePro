@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -121,10 +122,11 @@ private fun ipKey(ip: String): Long {
 @Composable
 private fun HostTable(hosts: List<Host>) {
     val cols = listOf("IP" to 140, "MAC" to 160, "Vendor" to 180, "Hostname" to 220, "RTT" to 80, "Source" to 70)
-    Row { cols.forEach { (h, w) -> Text(h, Modifier.width(w.dp), fontWeight = FontWeight.SemiBold, fontSize = 12.sp) } }
+    val hscroll = rememberScrollState()
+    Row(Modifier.horizontalScroll(hscroll)) { cols.forEach { (h, w) -> Text(h, Modifier.width(w.dp), fontWeight = FontWeight.SemiBold, fontSize = 12.sp) } }
     HorizontalDivider(Modifier.padding(vertical = 4.dp))
     SelectionContainer {
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().horizontalScroll(hscroll)) {
             items(hosts, key = { it.ip }) { h ->
                 ContextMenuArea(items = {
                     listOfNotNull(

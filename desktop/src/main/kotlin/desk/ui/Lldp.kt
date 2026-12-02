@@ -43,8 +43,8 @@ fun LldpScreen() {
                     Spacer(Modifier.weight(1f))
                     Button(onClick = {
                         runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI("https://npcap.com/#download")) }
-                    }) { Text("Open Npcap download") }
-                    OutlinedButton(onClick = { available = Lldp.available(); ifaces = Lldp.listInterfaces() }) { Text("Recheck") }
+                    }, modifier = Modifier.width(200.dp)) { Text("Download Npcap", maxLines = 1) }
+                    OutlinedButton(onClick = { available = Lldp.available(); ifaces = Lldp.listInterfaces() }, modifier = Modifier.width(110.dp)) { Text("Recheck", maxLines = 1) }
                 }
             }
             Spacer(Modifier.height(10.dp))
