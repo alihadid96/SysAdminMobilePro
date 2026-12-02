@@ -60,6 +60,9 @@ dependencies {
     implementation("net.sf.kxml:kxml2:2.3.0")
     implementation("org.slf4j:slf4j-nop:2.0.13")
     implementation("org.jetbrains.pty4j:pty4j:0.13.4")
+    implementation("org.snmp4j:snmp4j:3.9.1")
+    implementation("org.pcap4j:pcap4j-core:1.8.2")
+    implementation("org.pcap4j:pcap4j-packetfactory-static:1.8.2")
 
     testImplementation(kotlin("test"))
     testImplementation("junit:junit:4.13.2")

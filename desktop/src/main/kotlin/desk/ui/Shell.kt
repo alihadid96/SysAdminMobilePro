@@ -138,6 +138,9 @@ private fun Toolbar() {
         ToolbarSep()
         ToolbarButton(Icons.Default.SwapHoriz, "Tunneling", tint = Color(0xFF7C3AED)) { Nav.go(Screen.TUNNELS) }
         ToolbarButton(Icons.Default.NetworkCheck, "Network", tint = Color(0xFF15803D)) { Nav.go(Screen.NETWORK) }
+        ToolbarButton(Icons.Default.Radar, "Discovery", tint = Color(0xFF0E7490)) { Nav.go(Screen.DISCOVERY) }
+        ToolbarButton(Icons.Default.SettingsEthernet, "SNMP", tint = Color(0xFFB45309)) { Nav.go(Screen.SNMP) }
+        ToolbarButton(Icons.Default.Hub, "LLDP", tint = Color(0xFF7C3AED)) { Nav.go(Screen.LLDP) }
         ToolbarButton(Icons.Default.FolderOpen, "SFTP", tint = Color(0xFFE5A50A)) { Nav.go(Screen.FILES) }
         ToolbarButton(Icons.Default.Assessment, "Reports", tint = Color(0xFFDC2626)) { Nav.go(Screen.REPORTS) }
         ToolbarSep()
@@ -175,6 +178,7 @@ private fun SideStrip(open: Boolean) {
 private fun ToolsSide() {
     val items = listOf(
         "Network" to listOf("Ping", "Traceroute", "MTR", "DNS", "Port test", "HTTP", "SSL/TLS", "IP info", "Subnet", "History"),
+        "Discovery" to listOf("Network discovery", "SNMP toolkit", "LLDP neighbours"),
         "Remote" to listOf("SSH tunnels", "SFTP browser"),
         "Local terminals" to LocalShell.available().map { it.label },
         "Data" to listOf("Reports", "Passwords", "Activity log", "Backup & restore"),
@@ -186,6 +190,7 @@ private fun ToolsSide() {
                 ListRow(false, onClick = {
                     when (group) {
                         "Network" -> { Nav.networkTool.value = t; Nav.go(Screen.NETWORK) }
+                        "Discovery" -> when (t) { "Network discovery" -> Nav.go(Screen.DISCOVERY); "SNMP toolkit" -> Nav.go(Screen.SNMP); "LLDP neighbours" -> Nav.go(Screen.LLDP) }
                         "Local terminals" -> LocalShell.Kind.entries.firstOrNull { it.label == t }?.let { Ui.openLocal(it) }
                         else -> when (t) {
                             "SSH tunnels" -> Nav.go(Screen.TUNNELS); "SFTP browser" -> Nav.go(Screen.FILES); "Reports" -> Nav.go(Screen.REPORTS)
@@ -279,6 +284,9 @@ fun closeTab(key: String) {
 private fun ToolTab(s: Screen?) {
     when (s) {
         Screen.NETWORK -> NetworkScreen()
+        Screen.DISCOVERY -> DiscoveryScreen()
+        Screen.SNMP -> SnmpScreen()
+        Screen.LLDP -> LldpScreen()
         Screen.TUNNELS -> TunnelsScreen()
         Screen.FILES -> FilesScreen()
         Screen.REPORTS -> ReportsScreen()

@@ -376,6 +376,20 @@ private suspend fun runSmoke(out: File, window: java.awt.Window) {
         delay(2500); shot(window, "14_session_editor")
         withContext(Dispatchers.Main) { Nav.editSession.value = null }; delay(500); "opened"
     }
+    step("snmp-arp-wol") {
+        // Round-trip: pure-Java helpers that do not need Npcap or an SNMP agent on the runner.
+        val arp = desk.net.Discovery.readArpTable(); desk.net.wakeOnLan("DE:AD:BE:EF:00:01")
+        "arp rows=${arp.size}, WOL sent"
+    }
+    step("snmp-library-loads") {
+        // Build a target and open a session with a short timeout against a non-existent host — must throw cleanly,
+        // never crash the JVM. Confirms SNMP4J was packaged correctly.
+        try {
+            desk.net.SnmpClient.get(desk.net.SnmpTarget("127.0.0.1", port = 1, timeoutMs = 300, retries = 0), desk.net.SnmpClient.SYS_DESCR)
+            "unexpected: no timeout"
+        } catch (_: desk.net.SnmpException) { "SNMP4J initialised; got expected timeout/error" }
+    }
+    step("pcap-presence") { "Npcap available: ${desk.net.Lldp.available()} (false is OK on CI)" }
     step("folder-create-and-edit") {
         // Reproduces the crash: create a folder then open its editor to rename it.
         val created = Graph.folders.save(com.sysadminpro.mobile.core.db.FolderEntity(name = "To rename"))

@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.update
 /** Tool tabs (opened from the toolbar, the Tools menu or the sidebar). */
 enum class Screen(val label: String, val icon: ImageVector) {
     NETWORK("Network tools", Icons.Default.NetworkCheck),
+    DISCOVERY("Network discovery", Icons.Default.Radar),
+    SNMP("SNMP toolkit", Icons.Default.SettingsEthernet),
+    LLDP("LLDP neighbours", Icons.Default.Hub),
     TUNNELS("SSH tunnels", Icons.Default.SwapHoriz),
     FILES("SFTP browser", Icons.Default.FolderOpen),
     REPORTS("Reports", Icons.Default.Assessment),
