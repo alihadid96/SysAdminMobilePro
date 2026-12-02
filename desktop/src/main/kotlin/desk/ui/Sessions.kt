@@ -23,6 +23,7 @@ import desk.vnc.VncPane
 import desk.vnc.VncSession
 import desk.vnc.VncState
 import desk.vnc.sendCtrlAltDel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Per-session screen update counters, coalesced at ~60Hz so the terminal stays responsive during big output bursts. */
