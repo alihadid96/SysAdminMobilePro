@@ -58,8 +58,10 @@ fun TerminalPane(
     val measurer = rememberTextMeasurer(cacheSize = 1024)
     val family = FontFamily.Monospace
     val base = remember(fontSize) { TextStyle(fontFamily = family, fontSize = fontSize.sp) }
-    val cell = remember(fontSize) { measurer.measure("M", base).size }
-    val cw = cell.width.toFloat().coerceAtLeast(4f)
+    // Measure 10 Ms to get the true per-character advance; measuring a single char includes layout padding that
+    // accumulates into a visible gap between the last typed character and the cursor.
+    val cell = remember(fontSize) { measurer.measure("MMMMMMMMMM", base).size }
+    val cw = (cell.width / 10f).coerceAtLeast(4f)
     val ch = cell.height.toFloat().coerceAtLeast(8f)
     var offset by remember(emu) { mutableStateOf(0) }
     var sel by remember(emu) { mutableStateOf<Sel?>(null) }

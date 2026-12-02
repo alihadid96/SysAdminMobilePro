@@ -25,10 +25,29 @@ import desk.vnc.VncState
 import desk.vnc.sendCtrlAltDel
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** Per-session screen update counters (the emulator calls back from network threads). */
+/** Per-session screen update counters, coalesced at ~60Hz so the terminal stays responsive during big output bursts. */
 private val updateFlows = HashMap<String, MutableStateFlow<Long>>()
+private val updateDirty = HashMap<String, java.util.concurrent.atomic.AtomicBoolean>()
+private val tickScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default + kotlinx.coroutines.SupervisorJob())
+private val tickJob: Unit = run {
+    tickScope.launch {
+        while (true) {
+            kotlinx.coroutines.delay(16)
+            val snapshot = synchronized(updateFlows) { updateDirty.toMap() }
+            snapshot.forEach { (id, dirty) ->
+                if (dirty.getAndSet(false)) updateFlows[id]?.let { it.value = it.value + 1 }
+            }
+        }
+    }
+    Unit
+}
 fun updatesFor(s: SshSession): MutableStateFlow<Long> = synchronized(updateFlows) {
-    updateFlows.getOrPut(s.id) { MutableStateFlow(0L).also { f -> s.onScreenUpdate = { f.value = f.value + 1 } } }
+    updateFlows.getOrPut(s.id) {
+        val dirty = java.util.concurrent.atomic.AtomicBoolean(true)
+        updateDirty[s.id] = dirty
+        s.onScreenUpdate = { dirty.set(true) }
+        MutableStateFlow(0L)
+    }
 }
 
 fun sshStateColor(st: SshState) = when (st) { SshState.Connected -> C.ok; SshState.Connecting -> C.warn; else -> C.bad }

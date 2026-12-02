@@ -18,6 +18,12 @@ class LocalShell(val kind: Kind) : TerminalClient {
     val id: String = UUID.randomUUID().toString()
     val emulator = TerminalEmulator(120, 30, Graph.settings.value.scrollback)
     val updates = MutableStateFlow(0L)
+    private val dirty = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val ticker = Thread({
+        while (alive.value) { try { Thread.sleep(16) } catch (_: InterruptedException) { break }
+            if (dirty.getAndSet(false)) updates.update { it + 1 }
+        }
+    }, "local-tick").apply { isDaemon = true }
     val title = MutableStateFlow(kind.label)
     val alive = MutableStateFlow(true)
     private var proc: PtyProcess? = null
@@ -28,6 +34,7 @@ class LocalShell(val kind: Kind) : TerminalClient {
         val p = PtyProcessBuilder(cmd.toTypedArray()).setEnvironment(env).setDirectory(System.getProperty("user.home"))
             .setInitialColumns(emulator.cols).setInitialRows(emulator.rows).setUseWinConPty(true).start()
         proc = p
+        ticker.start()
         emulator.onResponse = { write(it) }
         emulator.onTitle = { t -> if (t.isNotBlank()) title.value = t }
         Thread({
@@ -38,12 +45,12 @@ class LocalShell(val kind: Kind) : TerminalClient {
                     val n = ins.read(buf)
                     if (n < 0) break
                     emulator.append(buf, n)
-                    updates.update { it + 1 }
+                    dirty.set(true)
                 }
             } catch (_: Exception) {}
             alive.value = false
             emulator.append("\r\n\u001b[90m[process exited — press Enter or close the tab]\u001b[0m\r\n".toByteArray())
-            updates.update { it + 1 }
+            dirty.set(true)
         }, "local-shell-${kind.name}").apply { isDaemon = true }.start()
     }
 

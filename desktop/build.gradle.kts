@@ -77,7 +77,16 @@ tasks.test {
 compose.desktop {
     application {
         mainClass = "desk.MainKt"
-        jvmArgs += listOf("-Xmx1g", "-Dfile.encoding=UTF-8")
+        jvmArgs += listOf(
+            "-Xms256m", "-Xmx1g",
+            "-Dfile.encoding=UTF-8",
+            // Low-pause GC with a fixed young gen reduces stutter in the UI thread.
+            "-XX:+UseG1GC", "-XX:MaxGCPauseMillis=20", "-XX:+ParallelRefProcEnabled",
+            // Skip bytecode verification for our own classes (tiny startup win).
+            "-Xverify:none",
+            // Skiko prefers Direct3D on Windows which is the fastest path.
+            "-Dskiko.renderApi=DIRECT3D",
+        )
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "SysAdmin Pro"
