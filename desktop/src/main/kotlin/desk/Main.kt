@@ -94,8 +94,24 @@ fun main(args: Array<String>) {
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { Graph.db.flush() } })
 
     application {
-        val state = rememberWindowState(size = DpSize(1360.dp, 860.dp), position = WindowPosition(Alignment.Center),
-            placement = if (smokeFile != null) WindowPlacement.Maximized else WindowPlacement.Floating)
+        // Fit the window to the screen on first launch. Earlier versions set 1360x860 unconditionally,
+        // which on laptops (1366x768) pushed the title bar and window controls off the screen.
+        val initialState = remember {
+            val screen = java.awt.Toolkit.getDefaultToolkit().screenSize
+            val gc = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration
+            val insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc)
+            val availW = (screen.width - insets.left - insets.right).coerceAtLeast(800)
+            val availH = (screen.height - insets.top - insets.bottom).coerceAtLeast(600)
+            val w = minOf(1360, (availW * 0.92).toInt())
+            val h = minOf(860, (availH * 0.92).toInt())
+            Triple(w, h, when {
+                smokeFile != null -> WindowPlacement.Maximized
+                availW <= 1280 || availH <= 800 -> WindowPlacement.Maximized
+                else -> WindowPlacement.Floating
+            })
+        }
+        val state = rememberWindowState(size = DpSize(initialState.first.dp, initialState.second.dp),
+            position = WindowPosition(Alignment.Center), placement = initialState.third)
         var confirmExit by remember { mutableStateOf(false) }
         fun quit() {
             runCatching { LocalShells.list.value.forEach { LocalShells.close(it) } }

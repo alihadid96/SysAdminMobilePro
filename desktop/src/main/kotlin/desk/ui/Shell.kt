@@ -78,6 +78,14 @@ fun MainShell() {
         open.filter { (it.startsWith("ssh:") || it.startsWith("vnc:") || it.startsWith("local:")) && it !in live }.forEach { Tabs.close(it) }
     }
     val activeConn: ConnectionEntity? = if (active.startsWith("ssh:")) ssh.firstOrNull { "ssh:${it.id}" == active }?.connection else null
+    // MobaXterm behaviour: when an SSH tab becomes active the SFTP browser is shown in the sidebar
+    // automatically, and we switch back to the session tree when a non-SSH tab takes focus.
+    LaunchedEffect(active) {
+        if (active.startsWith("ssh:")) { Ui.sidebar.value = true; Ui.sideTab.value = 1 }
+        else if (active == Tabs.HOME || active.startsWith("local:") || active.startsWith("vnc:") || active.startsWith("tool:")) {
+            if (Ui.sideTab.value == 1) Ui.sideTab.value = 0
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(C.bg)) {
         Column(Modifier.fillMaxSize()) {

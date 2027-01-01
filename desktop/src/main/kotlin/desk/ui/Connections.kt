@@ -7,6 +7,9 @@ import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.draganddrop.dragAndDropSource
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,9 +22,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.DragAndDropTransferData
+import androidx.compose.ui.draganddrop.awtTransferable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
@@ -132,7 +141,21 @@ fun SessionTree() {
                                 },
                             )
                         }) {
-                            ListRow(sel == "f${f.id}", Modifier.padding(start = (depth * 14).dp), onClick = { sel = "f${f.id}"; collapsed[f.id] = open },
+                            var dropOver by remember(f.id) { mutableStateOf(false) }
+                            val dropTarget = remember(f.id) {
+                                sessionDropTarget(f.id, { dropOver = true }, { dropOver = false }) { id ->
+                                    scope.launch {
+                                        val conn = Graph.db.connections().get(id) ?: return@launch
+                                        if (conn.folderId != f.id) Graph.folders.moveConnection(conn, f.id)
+                                    }
+                                }
+                            }
+                            ListRow(
+                                sel == "f${f.id}",
+                                Modifier.padding(start = (depth * 14).dp)
+                                    .background(if (dropOver) C.primary.copy(alpha = 0.18f) else Color.Transparent)
+                                    .dragAndDropTarget(shouldStartDragAndDrop = ::isSessionDrag, target = dropTarget),
+                                onClick = { sel = "f${f.id}"; collapsed[f.id] = open },
                                 onDoubleClick = { collapsed[f.id] = open }) {
                                 Icon(if (open) Icons.Default.ExpandMore else Icons.Default.ChevronRight, null, Modifier.size(16.dp), tint = C.muted)
                                 Icon(if (open) Icons.Default.FolderOpen else Icons.Default.Folder, null, Modifier.size(17.dp), tint = Color(0xFFE5A50A))
@@ -178,8 +201,13 @@ private fun SessionRow(c: ConnectionEntity, depth: Int, selected: Boolean, folde
         }
     }) {
         Tip("${ConnType.label(c.type)}  ${if (c.username.isNotBlank()) c.username + "@" else ""}${c.host}:${c.port}" +
-            (c.lastConnectedAt?.let { "\nLast used ${Fmt.ago(it)}" } ?: "") + (folders.firstOrNull { it.id == c.folderId }?.let { "\nFolder: ${it.name}" } ?: "")) {
-            ListRow(selected, Modifier.padding(start = (depth * 14 + 6).dp), onClick = onSelect, onDoubleClick = { scope.launch { Launcher.open(c) } }) {
+            (c.lastConnectedAt?.let { "\nLast used ${Fmt.ago(it)}" } ?: "") + (folders.firstOrNull { it.id == c.folderId }?.let { "\nFolder: ${it.name}" } ?: "") + "\n(double-click to connect, drag to move)") {
+            ListRow(
+                selected,
+                Modifier.padding(start = (depth * 14 + 6).dp)
+                    .dragAndDropSource { detectTapGestures(onLongPress = { startTransfer(sessionDragData(c.id, c.name)) }) },
+                onClick = onSelect,
+                onDoubleClick = { scope.launch { Launcher.open(c) } }) {
                 Icon(typeIcon(c.type), null, Modifier.size(16.dp), tint = typeColor(c.type))
                 Spacer(Modifier.width(6.dp))
                 Text((if (c.favorite) "★ " else "") + c.name, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
@@ -390,3 +418,31 @@ fun SessionEditor(initial: ConnectionEntity, onDone: () -> Unit) {
 internal fun laterOnUi(block: () -> Unit) {
     javax.swing.SwingUtilities.invokeLater { try { block() } catch (_: Throwable) {} }
 }
+
+/** In-process identifier that tags a drag as "a session is being moved"; the target only accepts drops with this prefix. */
+private const val SESSION_DRAG_PREFIX = "sysadminpro:session:"
+
+internal fun sessionDragData(id: Long, name: String): DragAndDropTransferData =
+    DragAndDropTransferData(transferable = StringSelection("$SESSION_DRAG_PREFIX$id/$name"))
+
+internal fun isSessionDrag(event: DragAndDropEvent): Boolean = try {
+    val t = event.awtTransferable
+    t.isDataFlavorSupported(DataFlavor.stringFlavor) &&
+        ((t.getTransferData(DataFlavor.stringFlavor) as? String)?.startsWith(SESSION_DRAG_PREFIX) == true)
+} catch (_: Throwable) { false }
+
+internal fun sessionDropTarget(folderId: Long, onEnter: () -> Unit, onExit: () -> Unit, onDropId: (Long) -> Unit): DragAndDropTarget =
+    object : DragAndDropTarget {
+        override fun onEntered(event: DragAndDropEvent) { onEnter() }
+        override fun onExited(event: DragAndDropEvent) { onExit() }
+        override fun onEnded(event: DragAndDropEvent) { onExit() }
+        override fun onDrop(event: DragAndDropEvent): Boolean {
+            onExit()
+            return try {
+                val s = event.awtTransferable.getTransferData(DataFlavor.stringFlavor) as? String ?: return false
+                if (!s.startsWith(SESSION_DRAG_PREFIX)) return false
+                val id = s.removePrefix(SESSION_DRAG_PREFIX).substringBefore('/').toLongOrNull() ?: return false
+                onDropId(id); true
+            } catch (_: Throwable) { false }
+        }
+    }
