@@ -41,6 +41,7 @@ import com.sysadminpro.mobile.core.db.ConnectionEntity
 import com.sysadminpro.mobile.core.util.AppPaths
 import com.sysadminpro.mobile.core.util.Fmt
 import com.sysadminpro.mobile.feature.ssh.SshState
+import kotlinx.coroutines.flow.first
 import desk.Graph
 import desk.term.LocalShell
 import desk.term.LocalShells
@@ -79,10 +80,18 @@ fun MainShell() {
     }
     val activeConn: ConnectionEntity? = if (active.startsWith("ssh:")) ssh.firstOrNull { "ssh:${it.id}" == active }?.connection else null
     // MobaXterm behaviour: when an SSH tab becomes active the SFTP browser is shown in the sidebar
-    // automatically, and we switch back to the session tree when a non-SSH tab takes focus.
+    // automatically, and we switch back to the session tree when a non-SSH tab takes focus. We wait
+    // for the SSH session to finish connecting first, so the SFTP channel doesn't race the terminal
+    // shell channel over the same server and trip the connect timeout.
     LaunchedEffect(active) {
-        if (active.startsWith("ssh:")) { Ui.sidebar.value = true; Ui.sideTab.value = 1 }
-        else if (active == Tabs.HOME || active.startsWith("local:") || active.startsWith("vnc:") || active.startsWith("tool:")) {
+        if (active.startsWith("ssh:")) {
+            Ui.sidebar.value = true
+            val s = ssh.firstOrNull { "ssh:${it.id}" == active }
+            if (s != null) {
+                try { s.state.first { it is SshState.Connected || it is SshState.Failed || it is SshState.Disconnected } } catch (_: Throwable) {}
+            }
+            if (Ui.sideTab.value == 0) Ui.sideTab.value = 1
+        } else if (active == Tabs.HOME || active.startsWith("local:") || active.startsWith("vnc:") || active.startsWith("tool:")) {
             if (Ui.sideTab.value == 1) Ui.sideTab.value = 0
         }
     }
