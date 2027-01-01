@@ -1,4 +1,7 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.ui.ExperimentalComposeUiApi::class,
+)
 
 package desk.ui
 
@@ -9,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.draganddrop.dragAndDropSource
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -206,10 +210,9 @@ private fun SessionRow(c: ConnectionEntity, depth: Int, selected: Boolean, folde
             ListRow(
                 selected,
                 Modifier.padding(start = (depth * 14 + 6).dp)
-                    .dragAndDropSource(
-                        drawDragDecoration = {},
-                        transferData = { _ -> sessionDragData(c.id, c.name) },
-                    ),
+                    .dragAndDropSource(drawDragDecoration = {}) {
+                        detectTapGestures(onLongPress = { startTransfer(sessionDragData(c.id, c.name)) })
+                    },
                 onClick = onSelect,
                 onDoubleClick = { scope.launch { Launcher.open(c) } }) {
                 Icon(typeIcon(c.type), null, Modifier.size(16.dp), tint = typeColor(c.type))
