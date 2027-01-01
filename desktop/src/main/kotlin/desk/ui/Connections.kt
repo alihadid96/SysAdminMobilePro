@@ -9,7 +9,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.draganddrop.dragAndDropSource
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,7 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.DragAndDropTransferAction
 import androidx.compose.ui.draganddrop.DragAndDropTransferData
+import androidx.compose.ui.draganddrop.DragAndDropTransferable
 import androidx.compose.ui.draganddrop.awtTransferable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -205,7 +206,10 @@ private fun SessionRow(c: ConnectionEntity, depth: Int, selected: Boolean, folde
             ListRow(
                 selected,
                 Modifier.padding(start = (depth * 14 + 6).dp)
-                    .dragAndDropSource { detectTapGestures(onLongPress = { startTransfer(sessionDragData(c.id, c.name)) }) },
+                    .dragAndDropSource(
+                        drawDragDecoration = {},
+                        transferData = { _ -> sessionDragData(c.id, c.name) },
+                    ),
                 onClick = onSelect,
                 onDoubleClick = { scope.launch { Launcher.open(c) } }) {
                 Icon(typeIcon(c.type), null, Modifier.size(16.dp), tint = typeColor(c.type))
@@ -423,7 +427,10 @@ internal fun laterOnUi(block: () -> Unit) {
 private const val SESSION_DRAG_PREFIX = "sysadminpro:session:"
 
 internal fun sessionDragData(id: Long, name: String): DragAndDropTransferData =
-    DragAndDropTransferData(transferable = StringSelection("$SESSION_DRAG_PREFIX$id/$name"))
+    DragAndDropTransferData(
+        transferable = DragAndDropTransferable(StringSelection("$SESSION_DRAG_PREFIX$id/$name")),
+        supportedActions = listOf(DragAndDropTransferAction.Move),
+    )
 
 internal fun isSessionDrag(event: DragAndDropEvent): Boolean = try {
     val t = event.awtTransferable
