@@ -214,7 +214,7 @@ class SshManager @Inject constructor(
         throw lastError ?: IllegalStateException("Connection failed")
     }
 
-    private fun authAndReturn(client: SSHClient, c: ConnectionEntity, host: String, oneTimePassword: String?): SSHClient {
+    private suspend fun authAndReturn(client: SSHClient, c: ConnectionEntity, host: String, oneTimePassword: String?): SSHClient {
         try {
             client.connect(host, c.port)
             if (c.keepAliveSec > 0) client.connection.keepAlive.keepAliveInterval = c.keepAliveSec
