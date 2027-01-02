@@ -192,10 +192,29 @@ class SshManager @Inject constructor(
     /** Builds and authenticates an SSH client for [c]. Caller must close it. */
     suspend fun connectClient(c: ConnectionEntity, oneTimePassword: String? = null): SSHClient = withContext(Dispatchers.IO) {
         val host = Fmt.cleanHost(c.host)
-        val client = SSHClient(DefaultConfig())
-        client.addHostKeyVerifier(hostKeyVerifier())
-        client.connectTimeout = c.timeoutSec * 1000
-        client.timeout = 0
+        // Windows behaviour with VPNs: when a socket is being set up at the exact moment the VPN adapter or routing
+        // table changes, the initial socket-options call (getsockopt) can fail with "Permission denied: getsockopt"
+        // even though nothing is wrong with the server. Retry such failures once with a short backoff.
+        var lastError: Exception? = null
+        repeat(3) { attempt ->
+            val client = SSHClient(DefaultConfig())
+            client.addHostKeyVerifier(hostKeyVerifier())
+            client.connectTimeout = c.timeoutSec * 1000
+            client.timeout = 0
+            try {
+                return@withContext authAndReturn(client, c, host, oneTimePassword)
+            } catch (e: Exception) {
+                try { client.disconnect() } catch (_: Exception) {}
+                lastError = e
+                if (!isTransientSocketGlitch(e) || attempt == 2) throw e
+                // Give Windows a moment to settle the routing table after the VPN change before the next attempt.
+                kotlinx.coroutines.delay(600L)
+            }
+        }
+        throw lastError ?: IllegalStateException("Connection failed")
+    }
+
+    private fun authAndReturn(client: SSHClient, c: ConnectionEntity, host: String, oneTimePassword: String?): SSHClient {
         try {
             client.connect(host, c.port)
             if (c.keepAliveSec > 0) client.connection.keepAlive.keepAliveInterval = c.keepAliveSec
@@ -215,7 +234,7 @@ class SshManager @Inject constructor(
                 }
                 else -> client.auth(user, AuthKeyboardInteractive(PasswordResponseProvider(OneOffPassword(oneTimePassword ?: ""))))
             }
-            client
+            return client
         } catch (e: Exception) {
             try { client.disconnect() } catch (_: Exception) {}
             throw e
@@ -419,7 +438,15 @@ class SshManager @Inject constructor(
     fun reconnect(s: SshSession, oneTimePassword: String? = null) {
         cleanup(s)
         s.emulator.append("\r\n\u001b[36m— reconnecting —\u001b[0m\r\n".toByteArray())
-        open(s.connection, oneTimePassword, s)
+        s.state.value = SshState.Connecting
+        s.onScreenUpdate()
+        // Give the OS a moment to release the previous socket and settle the routing table before the next attempt.
+        // Without this, a fast click on Reconnect right after a VPN-induced drop often trips
+        // "Permission denied: getsockopt" on Windows because the new socket setup races the old one's teardown.
+        scope.launch {
+            delay(400)
+            if (!s.userClosed) open(s.connection, oneTimePassword, s)
+        }
     }
 
     private fun cleanup(s: SshSession) {
@@ -518,8 +545,26 @@ class SshManager @Inject constructor(
                 e is java.net.SocketTimeoutException -> "Connection timed out"
                 m.contains("Exhausted available authentication methods", true) -> "Authentication failed"
                 m.contains("HOST_KEY_NOT_VERIFIABLE", true) || m.contains("Could not verify", true) -> "Host key rejected"
+                // VPN / network interruption messages — rephrase so the user knows this is not a bug in their setup.
+                m.contains("established connection was aborted", true) ||
+                    m.contains("existing connection was forcibly closed", true) ||
+                    m.contains("Connection reset", true) ->
+                    "Connection dropped — likely a VPN or network change. Click Reconnect."
+                // Windows VPN transient socket errors when setting socket options.
+                m.contains("Permission denied: getsockopt", true) || m.contains("getsockopt: EACCES", true) ->
+                    "Network changed during connection — try Reconnect again."
+                m.contains("NoRouteToHost", true) -> "No route to host (check VPN or network)"
                 else -> m
             }
+        }
+
+        /** True when the exception looks like a transient Windows socket glitch caused by a VPN or routing change. */
+        fun isTransientSocketGlitch(e: Throwable): Boolean {
+            val m = e.message ?: return false
+            return m.contains("getsockopt", true) ||
+                m.contains("Connection reset", true) ||
+                m.contains("established connection was aborted", true) ||
+                m.contains("existing connection was forcibly closed", true)
         }
     }
 }
